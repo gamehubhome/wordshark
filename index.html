@@ -1,0 +1,4686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Word Shark - 3D Spelling Maze</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- EmailJS Browser SDK v4 -->
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <!-- Google Fonts: Fredoka & Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #0f172a;
+    }
+    .font-display {
+      font-family: 'Fredoka', sans-serif;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Custom Welcome Screen & Feedback Modal Scrollbar & Touch Scrolling */
+    #welcome-overlay,
+    #welcome-overlay *,
+    #feedback-modal-overlay,
+    #feedback-modal-overlay * {
+      touch-action: pan-y;
+    }
+    .welcome-scroll::-webkit-scrollbar {
+      width: 8px;
+    }
+    .welcome-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.7);
+      border-radius: 9999px;
+    }
+    .welcome-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.55);
+      border-radius: 9999px;
+      border: 2px solid rgba(15, 23, 42, 0.7);
+    }
+    .welcome-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.85);
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.5); opacity: 0; }
+      70% { transform: scale(1.15); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px); }
+      40% { transform: translateX(7px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+    @keyframes floatBob {
+      0%, 100% { transform: translateY(0px) rotate(-1deg); }
+      50% { transform: translateY(-6px) rotate(1deg); }
+    }
+    @keyframes finSwim {
+      0%, 100% { transform: translateX(-4px) rotate(-4deg); }
+      50% { transform: translateX(6px) rotate(4deg); }
+    }
+    @keyframes pulseDanger {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.75); }
+      50% { box-shadow: 0 0 18px 4px rgba(244, 63, 94, 0.5); }
+    }
+    .animate-pop {
+      animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .animate-shake {
+      animation: shake 0.4s ease-in-out;
+    }
+    .animate-float {
+      animation: floatBob 3.2s ease-in-out infinite;
+    }
+    .animate-swim {
+      animation: finSwim 2.2s ease-in-out infinite;
+    }
+    .challenge-active {
+      animation: pulseDanger 1.8s infinite;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .dpad-btn:active {
+      transform: scale(0.92);
+      background-color: rgba(56, 189, 248, 0.45);
+    }
+    .clue-collapsible {
+      overflow: hidden;
+      transition: max-height 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+                  opacity 0.22s ease,
+                  margin-top 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+      max-height: 7.5rem;
+      opacity: 1;
+    }
+    .clue-collapsible.is-collapsed {
+      max-height: 0;
+      opacity: 0;
+      margin-top: 0 !important;
+    }
+    .chevron-icon {
+      transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .chevron-icon.is-collapsed {
+      transform: rotate(-90deg);
+    }
+  </style>
+</head>
+<body class="relative w-full h-full text-white">
+
+  <!-- 3D Viewport Container -->
+  <div id="canvas-container" class="absolute inset-0 w-full h-full z-0"></div>
+
+  <!-- Compact Top HUD -->
+  <header class="relative z-10 w-full px-2.5 pt-2 sm:px-4 sm:pt-2.5 pointer-events-none flex flex-col items-center gap-1.5">
+    
+    <!-- Top Bar: Brand Icon, Timers, Stats & Utility Controls -->
+    <div class="w-full max-w-6xl flex flex-wrap items-center justify-between gap-1.5 pointer-events-auto">
+      
+      <!-- Left Group: Brand Icon + Level/Words/Score + Level Timer + Bonus Timer Pill -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button id="btn-brand-welcome" title="Open Welcome & Level Guide"
+          class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center justify-center shadow-md cursor-pointer">
+          <span class="text-base sm:text-lg leading-none">🦈</span>
+        </button>
+
+        <!-- Level, Words Found & Score Pill -->
+        <div class="glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-2 text-xs font-semibold shadow-md">
+          <div class="flex items-center gap-1">
+            <span class="text-sky-400 text-[10px] uppercase">LVL</span>
+            <span id="hud-level" class="font-display text-sm text-white leading-none">1</span>
+          </div>
+          <div class="w-px h-3.5 bg-white/20"></div>
+          <div class="flex items-center gap-1" title="Words Solved This Level">
+            <span class="text-emerald-400 text-[10px] uppercase">WORDS</span>
+            <span id="hud-words" class="font-display text-sm text-emerald-300 leading-none">0</span>
+          </div>
+          <div class="w-px h-3.5 bg-white/20"></div>
+          <div class="flex items-center gap-1" title="Total Score">
+            <span class="text-amber-400 text-xs">★</span>
+            <span id="hud-score" class="font-display text-sm text-amber-300 leading-none">0</span>
+          </div>
+        </div>
+
+        <!-- Level Countdown Timer Pill -->
+        <div id="level-timer-pill" title="Remaining Level Time"
+          class="glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-sky-400/30 text-sky-200">
+          <span>⏳</span>
+          <span id="hud-level-timer" class="font-mono font-bold text-xs sm:text-sm leading-none">10:00</span>
+        </div>
+
+        <!-- Reducing Word Bonus Timer Pill -->
+        <div id="bonus-timer-pill" title="Solve fast for a bigger word bonus!"
+          class="glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-emerald-400/40 text-emerald-300 transition-colors">
+          <span>⏱️</span>
+          <span id="hud-bonus-clock" class="font-mono text-[11px] opacity-85">2:00</span>
+          <span id="hud-bonus" class="font-display text-xs sm:text-sm font-bold leading-none">+240</span>
+        </div>
+      </div>
+
+      <!-- Right Group: Compact Controls Dropdown Menu -->
+      <div class="relative" id="hud-dropdown-wrapper">
+        <button id="btn-hud-menu" type="button" aria-expanded="false" aria-label="Controls" title="Open Game Controls & Options"
+          class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-1.5 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center shadow-md border border-sky-400/35 text-sky-200 cursor-pointer">
+          <span id="hud-menu-chevron" class="chevron-icon inline-block leading-none">⚙️</span>
+        </button>
+
+        <!-- Dropdown Panel containing all utility functions -->
+        <div id="hud-dropdown-panel"
+          class="hidden absolute right-0 mt-1.5 w-64 glass-panel rounded-2xl p-2 shadow-2xl border border-white/20 z-30 flex-col gap-1.5">
+          
+          <!-- Shark Hunter Challenge Toggle -->
+          <button id="btn-challenge" title="Toggle Shark Hunter Challenge (X)"
+            class="w-full glass-panel hover:bg-rose-500/20 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm border border-white/20 text-slate-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span>🦈</span><span id="challenge-label">Shark: OFF</span></span>
+            <span class="text-[10px] font-mono text-slate-400">X</span>
+          </button>
+
+          <!-- Zoom In / Default / Zoom Out Row -->
+          <div class="w-full glass-panel flex items-center justify-between rounded-xl border border-white/15 overflow-hidden">
+            <button id="btn-zoom-in" title="Zoom In (+)"
+              class="flex-1 hover:bg-sky-500/25 active:scale-95 transition py-2 text-xs font-bold text-sky-200 cursor-pointer text-center">
+              ➕ Zoom
+            </button>
+            <button id="btn-zoom-reset" title="Reset Default Zoom 100% (0)"
+              class="hover:bg-sky-500/25 active:scale-95 transition px-3 py-2 text-[11px] font-mono font-bold text-slate-200 border-x border-white/15 cursor-pointer">
+              <span id="zoom-label">100%</span>
+            </button>
+            <button id="btn-zoom-out" title="Zoom Out (-)"
+              class="flex-1 hover:bg-sky-500/25 active:scale-95 transition py-2 text-xs font-bold text-sky-200 cursor-pointer text-center">
+              ➖ Zoom
+            </button>
+          </div>
+
+          <!-- Camera View Toggle -->
+          <button id="btn-camera" title="Switch Camera View (V)"
+            class="w-full glass-panel hover:bg-slate-800/90 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between border border-sky-400/30 text-sky-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span>🎥</span><span>Camera: <strong id="camera-label">Angled</strong></span></span>
+            <span class="text-[10px] font-mono text-slate-400">V</span>
+          </button>
+
+          <!-- Hint & New Word Row -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-hint" title="Highlight Nearest Letter (H)"
+              class="glass-panel hover:bg-amber-500/20 active:scale-95 transition px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-amber-400/30 text-amber-200 cursor-pointer">
+              <span>💡</span>
+              <span>Hint</span>
+            </button>
+
+            <button id="btn-newword" title="Skip to New Word"
+              class="glass-panel hover:bg-emerald-500/20 active:scale-95 transition px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-emerald-400/30 text-emerald-200 cursor-pointer">
+              <span>🔄</span>
+              <span>New</span>
+            </button>
+          </div>
+
+          <!-- British Voice & Sound Effects Row -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-voice" title="Toggle British Voice (M)"
+              class="glass-panel hover:bg-indigo-500/20 active:scale-95 transition px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-indigo-400/30 text-indigo-200 cursor-pointer">
+              <span id="voice-icon">🗣️</span>
+              <span id="voice-label">Voice</span>
+            </button>
+
+            <button id="btn-sound" title="Toggle Sound Effects"
+              class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-white/15 text-slate-200 cursor-pointer">
+              <span id="sound-icon">🔊</span>
+              <span>SFX</span>
+            </button>
+          </div>
+
+          <!-- Full Screen & Welcome Menu Row -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-fullscreen" title="Toggle Full Screen (F)"
+              class="glass-panel hover:bg-sky-500/20 active:scale-95 transition px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-white/20 text-slate-200 cursor-pointer">
+              <span id="fullscreen-icon">⛶</span>
+              <span>Screen</span>
+            </button>
+
+            <button id="btn-welcome-menu" title="Return to Welcome Screen (Esc)"
+              class="glass-panel hover:bg-sky-500/20 active:scale-95 transition px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-sky-400/30 text-sky-200 cursor-pointer">
+              <span>🏠</span>
+              <span>Menu</span>
+            </button>
+          </div>
+
+          <!-- Download Standalone Game File Button -->
+          <button id="btn-download-game" title="Download Word Shark HTML Game"
+            class="w-full glass-panel hover:bg-emerald-500/25 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between border border-emerald-400/35 text-emerald-200 cursor-pointer">
+            <span class="flex items-center gap-2"><span>💾</span><span>Download Game</span></span>
+            <span class="text-[10px] font-mono text-emerald-300/80">.HTML</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact Word Slots + Collapsible Clue Card -->
+    <div id="clue-card" class="glass-panel w-full max-w-2xl rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl border border-white/20 flex flex-col items-center text-center pointer-events-auto transition-all">
+      
+      <div class="w-full flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1 shrink-0">
+          <span id="word-length-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
+            4-Letter
+          </span>
+          <span id="category-badge" class="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/25 text-emerald-200 border border-emerald-400/30">
+            Animals
+          </span>
+        </div>
+
+        <!-- Letter Progress Slots -->
+        <div id="letter-slots" class="flex items-center justify-center gap-1 sm:gap-1.5 flex-wrap"></div>
+
+        <!-- Collapse Clue Toggle -->
+        <button id="btn-toggle-clue" type="button" aria-expanded="true" title="Show or Hide Clue (C)"
+          class="shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-white/10 hover:bg-white/20 active:scale-95 transition border border-white/15 text-sky-200 flex items-center gap-1 cursor-pointer">
+          <span>💡</span>
+          <span id="clue-toggle-label">Hide Clue</span>
+          <svg id="clue-chevron" class="chevron-icon w-3 h-3 text-sky-300" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Collapsible Clue Body -->
+      <div id="clue-body" class="clue-collapsible w-full mt-1.5 pt-1.5 border-t border-white/10">
+        <p id="clue-text" class="font-display text-sm sm:text-lg font-semibold text-white leading-snug drop-shadow">
+          "King of the jungle with a big golden mane"
+        </p>
+      </div>
+
+      <!-- Inline Toast Banner -->
+      <div id="feedback-banner" class="hidden mt-1.5 items-center justify-center text-xs font-semibold tracking-wide transition-opacity duration-200 opacity-0">
+        <span id="feedback-text" class="px-2.5 py-0.5 rounded-full bg-slate-800/90 text-amber-300"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Minimap Radar -->
+  <div id="minimap-wrapper" class="fixed top-16 right-3 sm:right-4 z-10 glass-panel p-1.5 rounded-2xl shadow-xl border border-white/15 hidden lg:flex flex-col items-center">
+    <canvas id="minimap-canvas" width="136" height="136" class="rounded-xl bg-slate-950/90"></canvas>
+    <div class="mt-1 flex items-center justify-between w-full px-1 text-[10px] text-slate-300 font-semibold">
+      <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400 inline-block"></span>You</span>
+      <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>Letters</span>
+      <span id="minimap-shark-legend" class="hidden items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>Shark</span>
+    </div>
+  </div>
+
+  <!-- Desktop Controls Hint -->
+  <div class="fixed bottom-4 right-4 z-10 hidden md:flex items-center gap-2 glass-panel px-3.5 py-2 rounded-2xl text-xs text-slate-300 shadow-lg pointer-events-none">
+    <span>Move:</span>
+    <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 text-white font-mono">W A S D</kbd>
+    <span>or</span>
+    <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 text-white font-mono">▲ ◄ ▼ ►</kbd>
+    <span class="mx-1 text-slate-600">|</span>
+    <span>Zoom: +/- or Scroll | Orbit: Drag</span>
+  </div>
+
+  <!-- Mobile / Touch D-Pad Controls -->
+  <div id="touch-controls" class="fixed bottom-10 right-4 z-20 md:hidden grid grid-cols-3 gap-1.5 w-36 h-36 pointer-events-auto">
+    <div></div>
+    <button data-dir="up" class="dpad-btn glass-panel rounded-2xl flex items-center justify-center text-xl font-bold text-white shadow-lg border border-white/20">▲</button>
+    <div></div>
+    <button data-dir="left" class="dpad-btn glass-panel rounded-2xl flex items-center justify-center text-xl font-bold text-white shadow-lg border border-white/20">◄</button>
+    <div class="rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-xs text-slate-400">MOVE</div>
+    <button data-dir="right" class="dpad-btn glass-panel rounded-2xl flex items-center justify-center text-xl font-bold text-white shadow-lg border border-white/20">►</button>
+    <div></div>
+    <button data-dir="down" class="dpad-btn glass-panel rounded-2xl flex items-center justify-center text-xl font-bold text-white shadow-lg border border-white/20">▼</button>
+    <div></div>
+  </div>
+
+  <!-- Animated Welcome Menu & Level Selector Overlay -->
+  <div id="welcome-overlay" class="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-md overflow-y-scroll welcome-scroll flex items-start sm:items-center justify-center p-3 sm:p-6">
+    <div id="welcome-card" class="glass-panel max-w-2xl w-full my-auto rounded-3xl p-5 sm:p-7 border-2 border-sky-400/40 shadow-2xl animate-pop">
+      
+      <!-- Animated Header Banner -->
+      <div class="text-center mb-4">
+        <div class="inline-flex items-center justify-center gap-3 px-4 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/30 mb-2">
+          <span class="text-2xl animate-swim inline-block">🦈</span>
+          <span class="text-xs font-bold uppercase tracking-widest text-sky-300">3D Maze Spelling Adventure</span>
+          <span class="text-2xl animate-float inline-block">🧭</span>
+        </div>
+        <h1 class="font-display text-3xl sm:text-5xl font-bold bg-gradient-to-r from-sky-300 via-cyan-200 to-amber-300 bg-clip-text text-transparent">
+          WORD SHARK
+        </h1>
+        <p class="text-slate-300 text-xs sm:text-sm mt-1">
+          Find as many words as you can before the level timer expires!
+        </p>
+      </div>
+
+      <!-- How It Works 4-Step Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 text-left">
+        <div class="bg-slate-900/80 p-3 rounded-2xl border border-white/10 flex items-start gap-2.5">
+          <span class="text-xl shrink-0">💡</span>
+          <div>
+            <h3 class="font-display font-bold text-sm text-amber-300">1. Read the Clue &amp; Collect</h3>
+            <p class="text-xs text-slate-300 leading-relaxed">Collect golden letter blocks in any order. Solving a clue adds your score &amp; bonus and continues immediately from your spot!</p>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 p-3 rounded-2xl border border-white/10 flex items-start gap-2.5">
+          <span class="text-xl shrink-0">⏱️</span>
+          <div>
+            <h3 class="font-display font-bold text-sm text-emerald-300">2. Beat the Bonus Timer</h3>
+            <p class="text-xs text-slate-300 leading-relaxed">Each word has a bonus countdown timer. Solve clues faster to bank bigger bonus points!</p>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 p-3 rounded-2xl border border-white/10 flex items-start gap-2.5">
+          <span class="text-xl shrink-0">🦈</span>
+          <div>
+            <h3 class="font-display font-bold text-sm text-rose-300">3. Outsmart the Shark</h3>
+            <p class="text-xs text-slate-300 leading-relaxed">Toggle <strong>Shark Mode</strong> for a patrolling predator! Zooming in slows the shark; zooming out speeds it up.</p>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 p-3 rounded-2xl border border-white/10 flex items-start gap-2.5">
+          <span class="text-xl shrink-0">🎮</span>
+          <div>
+            <h3 class="font-display font-bold text-sm text-sky-300">4. Explore &amp; Zoom</h3>
+            <p class="text-xs text-slate-300 leading-relaxed">Move with <strong>WASD / Arrows / D-Pad</strong>, drag your explorer or orbit camera, and use <strong>+ / − / Pinch</strong> to zoom.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Level Selection Cards -->
+      <div class="mb-4">
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 text-center">Choose Your Level</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          
+          <button type="button" data-select-level="1"
+            class="level-card text-left p-3 rounded-2xl bg-sky-500/20 border-2 border-sky-400 transition cursor-pointer">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-display font-bold text-base text-sky-300">Level 1</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/30 text-sky-200">4–5 Letters</span>
+            </div>
+            <div class="text-xs text-slate-200 font-semibold">⏳ 10 Mins Level Time</div>
+            <div class="text-[11px] text-emerald-300">⏱️ 2 Min Word Bonus</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Find as many words as you can!</div>
+          </button>
+
+          <button type="button" data-select-level="2"
+            class="level-card text-left p-3 rounded-2xl bg-slate-900/80 border-2 border-white/15 hover:border-amber-400/60 transition cursor-pointer">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-display font-bold text-base text-amber-300">Level 2</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200">6–7 Letters</span>
+            </div>
+            <div class="text-xs text-slate-200 font-semibold">⏳ 18 Mins Level Time</div>
+            <div class="text-[11px] text-emerald-300">⏱️ 3 Min Word Bonus</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Find as many words as you can!</div>
+          </button>
+
+          <button type="button" data-select-level="3"
+            class="level-card text-left p-3 rounded-2xl bg-slate-900/80 border-2 border-white/15 hover:border-rose-400/60 transition cursor-pointer">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-display font-bold text-base text-rose-300">Level 3</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200">7–8 Letters</span>
+            </div>
+            <div class="text-xs text-slate-200 font-semibold">⏳ 30 Mins Level Time</div>
+            <div class="text-[11px] text-emerald-300">⏱️ 4 Min Word Bonus</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Find as many words as you can!</div>
+          </button>
+
+          <button type="button" data-select-level="4"
+            class="level-card text-left p-3 rounded-2xl bg-slate-900/80 border-2 border-purple-400/40 hover:border-purple-400 transition cursor-pointer">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-display font-bold text-base text-purple-300">🧩 Expert</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/30 text-purple-200">5–8 Cryptic</span>
+            </div>
+            <div class="text-xs text-slate-200 font-semibold">⏳ 35 Mins Level Time</div>
+            <div class="text-[11px] text-emerald-300">⏱️ 5 Min Cryptic Bonus</div>
+            <div class="text-[11px] text-rose-300 mt-0.5">⚠️ Wrong letter: −5 Mins!</div>
+          </button>
+
+        </div>
+      </div>
+
+      <!-- Start Action Buttons -->
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <button id="btn-start-normal"
+          class="flex-1 py-3.5 px-5 rounded-2xl font-display font-bold text-base sm:text-lg bg-gradient-to-r from-sky-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 text-slate-950 shadow-lg shadow-sky-500/30 active:scale-95 transition cursor-pointer">
+          🧭 Play Selected Level
+        </button>
+        <button id="btn-start-shark"
+          class="flex-1 py-3.5 px-5 rounded-2xl font-display font-bold text-base sm:text-lg bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white shadow-lg shadow-rose-500/30 active:scale-95 transition cursor-pointer">
+          🦈 Play with Shark Hunter
+        </button>
+      </div>
+
+      <!-- Feedback Trigger Button on Welcome Screen -->
+      <div class="mt-3 pt-3 border-t border-white/10 flex justify-center">
+        <button id="btn-welcome-feedback" type="button"
+          class="py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/35 flex items-center gap-2 active:scale-95 transition cursor-pointer">
+          <span>⭐</span>
+          <span>Rate / Feedback — Are you enjoying this game?</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- End-of-Run Modal (Level Time Up or Caught by Shark) -->
+  <div id="gameover-overlay" class="fixed inset-0 z-30 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center border-2 border-sky-400/50 shadow-2xl animate-pop">
+      <div id="gameover-emoji" class="text-5xl sm:text-6xl mb-2">⏳</div>
+      <h2 id="gameover-title" class="font-display text-2xl sm:text-3xl font-bold text-amber-300">Time's Up!</h2>
+      <p id="gameover-subtitle" class="text-slate-200 text-sm sm:text-base mt-1">
+        Great effort! Here is how you did on Level 1:
+      </p>
+
+      <div class="grid grid-cols-2 gap-3 my-5 text-sm">
+        <div class="bg-slate-900/85 px-4 py-3 rounded-2xl border border-white/10">
+          <div class="text-slate-400 text-xs">Words Solved</div>
+          <div id="gameover-words" class="font-display text-2xl font-bold text-emerald-400">0</div>
+        </div>
+        <div class="bg-slate-900/85 px-4 py-3 rounded-2xl border border-white/10">
+          <div class="text-slate-400 text-xs">Final Score</div>
+          <div id="gameover-score" class="font-display text-2xl font-bold text-amber-300">0</div>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <button id="btn-retry-level" class="flex-1 py-3 px-4 rounded-2xl font-display font-bold text-base bg-gradient-to-r from-sky-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 text-slate-950 shadow-lg active:scale-95 transition cursor-pointer">
+          🔄 Play Again
+        </button>
+        <button id="btn-next-or-menu" class="flex-1 py-3 px-4 rounded-2xl font-display font-bold text-base bg-slate-800 hover:bg-slate-700 text-white border border-white/15 active:scale-95 transition cursor-pointer">
+          📋 Level Menu
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Player Rating & Feedback Modal ("Are you enjoying this game?") -->
+  <div id="feedback-modal-overlay" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-7 text-center border-2 border-amber-400/45 shadow-2xl animate-pop">
+      <div class="text-4xl sm:text-5xl mb-2">🦈⭐</div>
+      <h2 class="font-display text-2xl sm:text-3xl font-bold text-amber-300">Are you enjoying this game?</h2>
+      <p class="text-slate-300 text-xs sm:text-sm mt-1">
+        Tap 1 to 5 stars and share your thoughts with the creator!
+      </p>
+
+      <!-- Interactive 1-5 Star Selector -->
+      <div class="my-4 flex flex-col items-center">
+        <div id="feedback-stars" class="flex items-center justify-center gap-2" role="radiogroup" aria-label="Star Rating">
+          <button type="button" data-star="1" aria-label="1 Star"
+            class="feedback-star text-3xl sm:text-4xl transition-transform hover:scale-125 active:scale-95 cursor-pointer text-slate-500">★</button>
+          <button type="button" data-star="2" aria-label="2 Stars"
+            class="feedback-star text-3xl sm:text-4xl transition-transform hover:scale-125 active:scale-95 cursor-pointer text-slate-500">★</button>
+          <button type="button" data-star="3" aria-label="3 Stars"
+            class="feedback-star text-3xl sm:text-4xl transition-transform hover:scale-125 active:scale-95 cursor-pointer text-slate-500">★</button>
+          <button type="button" data-star="4" aria-label="4 Stars"
+            class="feedback-star text-3xl sm:text-4xl transition-transform hover:scale-125 active:scale-95 cursor-pointer text-slate-500">★</button>
+          <button type="button" data-star="5" aria-label="5 Stars"
+            class="feedback-star text-3xl sm:text-4xl transition-transform hover:scale-125 active:scale-95 cursor-pointer text-amber-400">★</button>
+        </div>
+        <div id="feedback-star-label" class="mt-1.5 text-xs font-semibold text-amber-200">
+          5 / 5 Stars — Fantastic!
+        </div>
+      </div>
+
+      <!-- Comment Textarea -->
+      <div class="text-left mb-3">
+        <label for="feedback-comment" class="block text-xs font-semibold text-slate-300 mb-1">
+          Your Comments or Ideas (optional)
+        </label>
+        <textarea id="feedback-comment" rows="3" placeholder="Tell Dave what you liked or what to add next..."
+          class="w-full rounded-2xl bg-slate-900/90 border border-white/20 focus:border-sky-400 focus:outline-none p-3 text-xs sm:text-sm text-white placeholder-slate-400 resize-none"
+          style="user-select: text; -webkit-user-select: text;"></textarea>
+      </div>
+
+      <!-- Don't Show Again Radio Option -->
+      <div class="mb-4 flex items-center justify-center">
+        <label class="inline-flex items-center gap-2 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
+          <input id="feedback-dont-show" type="radio" name="feedback-dont-show-opt"
+            class="w-4 h-4 accent-sky-400 cursor-pointer" />
+          <span>Don't show again at the end of levels</span>
+        </label>
+      </div>
+
+      <!-- Inline EmailJS Status Pill -->
+      <div id="feedback-send-status" class="hidden mb-3 text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-900/90 border border-white/15 text-sky-200"></div>
+
+      <!-- Modal Action Buttons -->
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <button id="btn-send-feedback" type="button"
+          class="flex-1 py-3 px-4 rounded-2xl font-display font-bold text-sm sm:text-base bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 shadow-lg active:scale-95 transition cursor-pointer">
+          ✉️ Send Feedback
+        </button>
+        <button id="btn-close-feedback" type="button"
+          class="py-3 px-4 rounded-2xl font-display font-bold text-sm sm:text-base bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/15 active:scale-95 transition cursor-pointer">
+          Close / Skip
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * WORD SHARK — 3D SPELLING MAZE APPLICATION
+     * ============================================================================
+     */
+
+    // ============================================================================
+    // MODULE 1: Config — Immutable Gameplay, Level Rules, Physics & Visuals
+    // ============================================================================
+    const Config = Object.freeze({
+      TILE_SIZE: 3.2,
+      WALL_HEIGHT: 2.35,
+      WALL_INSET_RATIO: 0.96,
+      CUBE_SIZE: 1.05,
+      EXPERT_CUBE_SIZE: 0.78,
+      CUBE_FLOAT_Y: 1.15,
+
+      PLAYER_RADIUS_RATIO: 0.30,
+      PLAYER_SPEED: 8.6,
+      TARGET_PICKUP_RATIO: 0.46,
+      DECOY_PICKUP_RATIO: 0.34,
+      EXPERT_DECOY_PICKUP_RATIO: 0.27,
+      DECOY_COOLDOWN: 1.4,
+
+      MIN_SPAWN_MANHATTAN: 3,
+
+      SCORE_PER_LETTER: 50,
+      BONUS_PER_LETTER: 60,
+      CHALLENGE_BONUS_MULTIPLIER: 1.5,
+      EXPERT_WRONG_PENALTY_SEC: 5 * 60,
+      HINT_DURATION: 8.0,
+      MODAL_GRACE_MS: 450,
+
+      LEVELS: Object.freeze({
+        1: Object.freeze({
+          level: 1,
+          label: 'Level 1',
+          minLetters: 4,
+          maxLetters: 5,
+          levelTimeSec: 10 * 60,
+          wordBonusTimeSec: 2 * 60,
+          mazeSize: 11
+        }),
+        2: Object.freeze({
+          level: 2,
+          label: 'Level 2',
+          minLetters: 6,
+          maxLetters: 7,
+          levelTimeSec: 18 * 60,
+          wordBonusTimeSec: 3 * 60,
+          mazeSize: 13
+        }),
+        3: Object.freeze({
+          level: 3,
+          label: 'Level 3',
+          minLetters: 7,
+          maxLetters: 8,
+          levelTimeSec: 30 * 60,
+          wordBonusTimeSec: 4 * 60,
+          mazeSize: 15
+        }),
+        4: Object.freeze({
+          level: 4,
+          label: 'Expert Cryptic',
+          isExpert: true,
+          minLetters: 5,
+          maxLetters: 8,
+          levelTimeSec: 35 * 60,
+          wordBonusTimeSec: 5 * 60,
+          mazeSize: 15
+        })
+      }),
+
+      SHARK: Object.freeze({
+        BASE_SPEED: 2.35,
+        MIN_SPEED: 1.15,
+        MAX_SPEED: 5.2,
+        CATCH_RADIUS_RATIO: 0.40
+      }),
+
+      ZOOM: Object.freeze({
+        DEFAULT: 1.0,
+        MIN: 0.55,
+        MAX: 1.85,
+        STEP: 0.15
+      }),
+
+      CAMERA: Object.freeze({
+        FOV: 48,
+        NEAR: 0.1,
+        FAR: 220,
+        ANGLED_DIST: 13.5,
+        ANGLED_HEIGHT: 15.5,
+        CHASE_DIST: 7.4,
+        CHASE_HEIGHT: 5.6
+      }),
+
+      COLORS: Object.freeze({
+        BG_SKY: 0x0f172a,
+        WALL_CAP: 0x64748b,
+        RING_DEFAULT: 0xfacc15,
+        RING_HINT: 0x34d399,
+        BURST_LETTER: 0xfacc15,
+        BURST_VICTORY: 0x34d399,
+        BURST_SHARK: 0xf43f5e
+      }),
+
+      EMAILJS: Object.freeze({
+        RECIPIENT_EMAIL: 'send2davechapman@gmail.com',
+        PUBLIC_KEY: 'YOUR_EMAILJS_PUBLIC_KEY',
+        SERVICE_ID: 'YOUR_EMAILJS_SERVICE_ID',
+        TEMPLATE_ID: 'YOUR_EMAILJS_TEMPLATE_ID'
+      })
+    });
+
+    // ============================================================================
+    // MODULE 2: EventBus — Lightweight Pub/Sub for Decoupled Game Systems
+    // ============================================================================
+    class EventBus {
+      constructor() {
+        this.listeners = new Map();
+      }
+
+      on(event, handler) {
+        if (!this.listeners.has(event)) {
+          this.listeners.set(event, new Set());
+        }
+        this.listeners.get(event).add(handler);
+        return () => this.off(event, handler);
+      }
+
+      off(event, handler) {
+        const set = this.listeners.get(event);
+        if (set) set.delete(handler);
+      }
+
+      emit(event, payload) {
+        const set = this.listeners.get(event);
+        if (!set) return;
+        for (const handler of set) {
+          handler(payload);
+        }
+      }
+    }
+
+    // ============================================================================
+    // MODULE 3: Store — Centralized Reactive Game State & Level/Bonus Logic
+    // ============================================================================
+    class Store {
+      constructor() {
+        this.level = 1;
+        this.selectedWelcomeLevel = 1;
+        this.score = 0;
+        this.wordsSolvedInLevel = 0;
+        this.levelTimeRemaining = Config.LEVELS[1].levelTimeSec;
+        this.wordBonusTimeMax = Config.LEVELS[1].wordBonusTimeSec;
+        this.wordBonusTimeRemaining = Config.LEVELS[1].wordBonusTimeSec;
+
+        this.mazeRows = Config.LEVELS[1].mazeSize;
+        this.mazeCols = Config.LEVELS[1].mazeSize;
+        this.grid = [];
+
+        this.currentEntry = null;
+        this.collectedSlots = [];
+
+        this.cameraMode = 'angled';
+        this.cameraZoom = Config.ZOOM.DEFAULT;
+        this.orbitYaw = 0;
+        this.orbitPitch = 0;
+
+        this.challengeMode = false;
+        this.isWelcomeOpen = true;
+        this.isRoundOver = false;
+        this.isClueCollapsed = false;
+        this.modalOpenedAt = 0;
+
+        this.feedbackRating = 5;
+        this.suppressEndLevelFeedback = this.#loadFeedbackSuppression();
+
+        this.hintTimer = 0;
+        this.hintedItem = null;
+        this.hintPath = [];
+
+        this.isDragging = false;
+        this.lastPointerX = 0;
+        this.lastPointerY = 0;
+        this.dragMoveActive = false;
+        this.dragTargetX = null;
+        this.dragTargetZ = null;
+
+        this.keys = {
+          up: false,
+          down: false,
+          left: false,
+          right: false
+        };
+      }
+
+      #loadFeedbackSuppression() {
+        try {
+          return window.localStorage.getItem('wordShark_suppressEndLevelFeedback') === 'true';
+        } catch (_) {
+          return false;
+        }
+      }
+
+      setFeedbackSuppression(suppress) {
+        this.suppressEndLevelFeedback = Boolean(suppress);
+        try {
+          window.localStorage.setItem(
+            'wordShark_suppressEndLevelFeedback',
+            String(this.suppressEndLevelFeedback)
+          );
+        } catch (_) {
+          // Ignore storage quota / privacy mode restrictions
+        }
+      }
+
+      getLevelConfig(lvl = this.level) {
+        return Config.LEVELS[lvl] || Config.LEVELS[1];
+      }
+
+      startNewLevel(levelNum) {
+        const cfg = this.getLevelConfig(levelNum);
+        this.level = cfg.level;
+        this.wordsSolvedInLevel = 0;
+        this.levelTimeRemaining = cfg.levelTimeSec;
+        this.mazeRows = cfg.mazeSize;
+        this.mazeCols = cfg.mazeSize;
+        this.isRoundOver = false;
+      }
+
+      resetWordRound(entry) {
+        const cfg = this.getLevelConfig();
+        this.currentEntry = entry;
+        this.collectedSlots = Array(entry.word.length).fill(false);
+        this.wordBonusTimeMax = cfg.wordBonusTimeSec;
+        this.wordBonusTimeRemaining = cfg.wordBonusTimeSec;
+        this.hintTimer = 0;
+        this.hintedItem = null;
+        this.hintPath = [];
+        this.isRoundOver = false;
+      }
+
+      getCurrentWordBonus() {
+        if (!this.currentEntry || this.wordBonusTimeMax <= 0) return 0;
+        const baseBonus = this.currentEntry.word.length * Config.BONUS_PER_LETTER;
+        const mult = this.challengeMode ? Config.CHALLENGE_BONUS_MULTIPLIER : 1;
+        const ratio = Math.max(0, Math.min(1, this.wordBonusTimeRemaining / this.wordBonusTimeMax));
+        return Math.round(baseBonus * mult * ratio);
+      }
+
+      findEmptySlotForChar(char) {
+        if (!this.currentEntry) return -1;
+        const word = this.currentEntry.word;
+        for (let i = 0; i < word.length; i++) {
+          if (word[i] === char && !this.collectedSlots[i]) {
+            return i;
+          }
+        }
+        return -1;
+      }
+
+      isCharStillNeeded(char) {
+        return this.findEmptySlotForChar(char) !== -1;
+      }
+
+      getCollectedCount() {
+        return this.collectedSlots.filter(Boolean).length;
+      }
+
+      getRemainingCount() {
+        return this.collectedSlots.filter((v) => !v).length;
+      }
+
+      resetKeys() {
+        this.keys.up = false;
+        this.keys.down = false;
+        this.keys.left = false;
+        this.keys.right = false;
+        this.dragMoveActive = false;
+        this.dragTargetX = null;
+        this.dragTargetZ = null;
+      }
+    }
+
+    // ============================================================================
+    // MODULE 4: WordBank — 90 Curated Words & 360 Clues (4 Clues Per Word)
+    // ============================================================================
+    class WordBank {
+      static CRYPTIC_ENTRIES = [
+        // 5-Letter Cryptic Words (8 Words / 32 Clues)
+        {
+          word: 'EARTH',
+          category: 'Cryptic',
+          clues: [
+            'Heart broken into our home world (5)',
+            'Rearrange HEART to find third rock from the Sun (5)',
+            'Hater reformed on the planet we call home (5)',
+            'Blue-and-green globe spun from wild HEART (5)'
+          ]
+        },
+        {
+          word: 'OCEAN',
+          category: 'Cryptic',
+          clues: [
+            'Canoe capsized in vast salty waters (5)',
+            'Agitated CANOE drifts across deep blue sea (5)',
+            'Once a stormy body of water covering most of Earth (5)',
+            'Sail a shaken CANOE across Pacific waters (5)'
+          ]
+        },
+        {
+          word: 'SHARK',
+          category: 'Cryptic',
+          clues: [
+            'Harks wildly for a finned ocean hunter (5)',
+            'Confused HARKS patrol beneath the waves (5)',
+            'Dorsal-finned predator found inside fiSH ARK (5)',
+            'Agitated HARKS circle around the reef (5)'
+          ]
+        },
+        {
+          word: 'TIGER',
+          category: 'Cryptic',
+          clues: [
+            'Grit mixed with energy makes a striped cat (5)',
+            'Rite of passage around G reveals jungle predator (5)',
+            'Grit E shaken up into an orange-and-black hunter (5)',
+            'Fierce striped feline disguised inside GRIT E (5)'
+          ]
+        },
+        {
+          word: 'WHALE',
+          category: 'Cryptic',
+          clues: [
+            'We had a giant mammal after HAL tumbled (5)',
+            'Giant swimmer found inside neW HALlway Echoes (5)',
+            'Spouting ocean giant hiding in snoW HALEs (5)',
+            'We HALe a colossal mammal from the deep sea (5)'
+          ]
+        },
+        {
+          word: 'LEMON',
+          category: 'Cryptic',
+          clues: [
+            'Melon sliced differently turns sour and yellow (5)',
+            'Scrambled MELON yields a zesty citrus fruit (5)',
+            'Tart yellow fruit hiding inside littLE MONster (5)',
+            'Toss MELON into a sour citrus squeeze (5)'
+          ]
+        },
+        {
+          word: 'STONE',
+          category: 'Cryptic',
+          clues: [
+            'Notes rewritten in solid rock (5)',
+            'Musical NOTES rearranged into a pebble (5)',
+            'Onset shifting into a hard garden boulder (5)',
+            'Carve scrambled NOTES out of solid granite (5)'
+          ]
+        },
+        {
+          word: 'NIGHT',
+          category: 'Cryptic',
+          clues: [
+            'Thing transformed when the sun goes down (5)',
+            'Dark hours formed by twisting THING (5)',
+            'Starry hours hiding inside shiniNG HITs? No—twisted THING (5)',
+            'Rearrange THING for the time when owls awake (5)'
+          ]
+        },
+
+        // 6-Letter Cryptic Words (8 Words / 32 Clues)
+        {
+          word: 'PLANET',
+          category: 'Cryptic',
+          clues: [
+            'Plant around East becomes a world in orbit (6)',
+            'Grow flora enclosing E for a celestial sphere (6)',
+            'Orbiting world hidden inside deeP LANE Travel (6)',
+            'Green PLANT holds E inside a spinning world (6)'
+          ]
+        },
+        {
+          word: 'SILENT',
+          category: 'Cryptic',
+          clues: [
+            'Listen carefully when nobody makes a sound (6)',
+            'Quiet anagram of LISTEN (6)',
+            'Inlets flowing quietly without a whisper (6)',
+            'Tinsel arranged in total hush (6)'
+          ]
+        },
+        {
+          word: 'DANGER',
+          category: 'Cryptic',
+          clues: [
+            'Garden tangled up brings peril (6)',
+            'Wild GARDEN hides a hazardous threat (6)',
+            'Ranged wildly into risky territory (6)',
+            'Gander wandering into sudden hazard (6)'
+          ]
+        },
+        {
+          word: 'CASTLE',
+          category: 'Cryptic',
+          clues: [
+            'Cleats kicked off at the royal fortress (6)',
+            'Rearranged CLEATS defend the king’s stronghold (6)',
+            'Moated stone palace hidden inside musiC ASTLEy? No—twisted CLEATS (6)',
+            'Scatter CLEATS around a turreted fortress (6)'
+          ]
+        },
+        {
+          word: 'ISLAND',
+          category: 'Cryptic',
+          clues: [
+            'Is terrain surrounded completely by sea? (6)',
+            'IS + LAND forms a patch of earth in the ocean (6)',
+            'Tropical haven found inside thIS LANDing (6)',
+            'Join IS with LAND for a sea-girt shore (6)'
+          ]
+        },
+        {
+          word: 'MASTER',
+          category: 'Cryptic',
+          clues: [
+            'Stream flowing wildly makes an expert (6)',
+            'Unruly STREAM becomes a skilled champion (6)',
+            'Tamers of a craft rearranged into a virtuoso (6)',
+            'Swift STREAM twisted into a grand teacher (6)'
+          ]
+        },
+        {
+          word: 'GARDEN',
+          category: 'Cryptic',
+          clues: [
+            'Danger averted among the flowerbeds (6)',
+            'Tamed DANGER blooms with roses and trees (6)',
+            'Ranged peacefully across a leafy backyard plot (6)',
+            'Gander strolling through planted blossoms (6)'
+          ]
+        },
+        {
+          word: 'PIRATE',
+          category: 'Cryptic',
+          clues: [
+            'Parties disrupted by a buccaneer at sea (6)',
+            'Wild PARTIES minus S reveal a treasure seeker (6)',
+            'Swashbuckling sailor found inside caPI RATEs (6)',
+            'Agitated PARTIES without S sail under Jolly Roger (6)'
+          ]
+        },
+
+        // 7-Letter Cryptic Words (7 Words / 28 Clues)
+        {
+          word: 'DOLPHIN',
+          category: 'Cryptic',
+          clues: [
+            'Old ship’s pin twisted into a leaping sea mammal (7)',
+            'HOLD PIN scrambled in the ocean surf (7)',
+            'Intelligent swimmer formed by shaking HOLD PIN (7)',
+            'Whistling marine acrobat hiding in golD OLd PHINeas? No—tangled HOLD PIN (7)'
+          ]
+        },
+        {
+          word: 'RAINBOW',
+          category: 'Cryptic',
+          clues: [
+            'Shower ribbon tied in seven sky colors (7)',
+            'Stormy precipitation + archer’s weapon in the clouds (7)',
+            'Combine RAIN with BOW for a colorful sky arch (7)',
+            'Drizzle plus violin stick painted across sunny mist (7)'
+          ]
+        },
+        {
+          word: 'VOLCANO',
+          category: 'Cryptic',
+          clues: [
+            'Vocal on eruption from a fiery mountain (7)',
+            'Shaken VOCAL ON spews lava and ash (7)',
+            'Magma peak formed when VOCAL ON explodes (7)',
+            'Noisy VOCAL ON rumbling with molten rock (7)'
+          ]
+        },
+        {
+          word: 'CAPTAIN',
+          category: 'Cryptic',
+          clues: [
+            'Hat in a tin leads the ship’s crew (7)',
+            'CAP + TAIN commands the vessel (7)',
+            'Headgear plus tain steers from the bridge (7)',
+            'Baseball CAP joined with TAIN rules the deck (7)'
+          ]
+        },
+        {
+          word: 'TEACHER',
+          category: 'Cryptic',
+          clues: [
+            'Cheater reformed at the front of the classroom (7)',
+            'Reformed CHEATER guides the students (7)',
+            'Hectare plowed into a schoolroom mentor (7)',
+            'Turn CHEATER around to lead the lesson (7)'
+          ]
+        },
+        {
+          word: 'PAINTER',
+          category: 'Cryptic',
+          clues: [
+            'Pertain cleverly to an artist with a brush (7)',
+            'PERTAIN mixed up on a colorful canvas (7)',
+            'Repaint a portrait in a sunlit studio (7)',
+            'Scatter PERTAIN across an easel and palette (7)'
+          ]
+        },
+        {
+          word: 'COMPASS',
+          category: 'Cryptic',
+          clues: [
+            'Company mountaineering trail finds magnetic north (7)',
+            'CO + M + PASS points explorers the right way (7)',
+            'Direction finder hidden inside disCOM PASSage (7)',
+            'Business CO plus M and PASS guides lost sailors (7)'
+          ]
+        },
+
+        // 8-Letter Cryptic Words (6 Words / 24 Clues)
+        {
+          word: 'TRIANGLE',
+          category: 'Cryptic',
+          clues: [
+            'Relating weirdly to a three-sided shape (8)',
+            'An integral transformation of three corners (8)',
+            'Alerting twisted into a three-angled polygon (8)',
+            'Scramble INTEGRAL for a geometric pyramid face (8)'
+          ]
+        },
+        {
+          word: 'TREASURE',
+          category: 'Cryptic',
+          clues: [
+            'Sure rate fluctuates for buried pirate gold (8)',
+            'SURE RATE mixed up inside a sunken chest (8)',
+            'Austerer wealth hidden beneath an X on the map (8)',
+            'Rearrange SURE RATE to uncover sparkling jewels (8)'
+          ]
+        },
+        {
+          word: 'MOUNTAIN',
+          category: 'Cryptic',
+          clues: [
+            'A unit mon-strously shaken into a high peak (8)',
+            'Not a min-iature hill, twisted into a snowy summit (8)',
+            'Towering peak formed by scrambling A UNIT MON (8)',
+            'Rocky alpine giant shaken from NOT A MIN U (8)'
+          ]
+        },
+        {
+          word: 'STARFISH',
+          category: 'Cryptic',
+          clues: [
+            'Celebrity swimmer with five arms in a tide pool (8)',
+            'Famous actor + aquatic creature on the reef (8)',
+            'Combine STAR with FISH for a five-pointed sea dweller (8)',
+            'Night-sky twinkler plus gilled swimmer on ocean rocks (8)'
+          ]
+        },
+        {
+          word: 'FESTIVAL',
+          category: 'Cryptic',
+          clues: [
+            'Vile fast broken during a joyful celebration (8)',
+            'VILE FAST rearranged into music and parade (8)',
+            'Carnival of lanterns made by shaking VILE FAST (8)',
+            'Break a VILE FAST with dancing and fireworks (8)'
+          ]
+        },
+        {
+          word: 'DISCOVER',
+          category: 'Cryptic',
+          clues: [
+            'Remove the lid to uncover something new (8)',
+            'DIS + COVER reveals hidden secrets (8)',
+            'Take off the COVER with DIS to explore uncharted land (8)',
+            'Prefix DIS plus a book’s COVER finds buried truth (8)'
+          ]
+        }
+      ];
+
+      static ENTRIES = [
+        // 4-Letter Words (Level 1 — 13 Words / 52 Clues)
+        {
+          word: 'LION',
+          category: 'Animals',
+          clues: [
+            'King of the jungle with a big golden mane',
+            'A large wild cat that lets out a mighty roar',
+            'Lives in African savannah groups called prides',
+            'Fearless big cat known for its shaggy mane and loud roar'
+          ]
+        },
+        {
+          word: 'FROG',
+          category: 'Animals',
+          clues: [
+            'Green pond jumper that says ribbit',
+            'Amphibian with sticky tongue and webbed feet',
+            'Starts life as a swimming tadpole in a pond',
+            'Leaps from lily pad to lily pad catching flies'
+          ]
+        },
+        {
+          word: 'BEAR',
+          category: 'Animals',
+          clues: [
+            'Furry forest giant that loves honey and berries',
+            'Heavy woodland animal that hibernates in winter',
+            'Grizzly and polar are famous species of this mammal',
+            'Powerful forest omnivore with thick fur and sharp claws'
+          ]
+        },
+        {
+          word: 'FISH',
+          category: 'Animals',
+          clues: [
+            'Swims underwater using fins and gills',
+            'Scaly ocean or river swimmer',
+            'Breathes underwater through gills and darts in schools',
+            'Aquatic creature with a tail fin and shimmering scales'
+          ]
+        },
+        {
+          word: 'DUCK',
+          category: 'Animals',
+          clues: [
+            'Pond bird with webbed feet that quacks',
+            'Waterfowl that loves swimming and splashing',
+            'Waddling bird with waterproof feathers and a flat bill',
+            'Swims in lakes and calls out with a cheerful quack'
+          ]
+        },
+        {
+          word: 'WOLF',
+          category: 'Animals',
+          clues: [
+            'Wild canine that howls at the full moon',
+            'Lives and hunts in a forest pack',
+            'Gray wilderness ancestor of domestic dogs',
+            'Pack-hunting carnivore with thick fur and a haunting howl'
+          ]
+        },
+        {
+          word: 'CRAB',
+          category: 'Animals',
+          clues: [
+            'Beach creature with a hard shell and two claws',
+            'Walks sideways along the sandy shore',
+            'Ten-legged crustacean scuttling in coastal tide pools',
+            'Armored seashore animal with snapping pincers'
+          ]
+        },
+        {
+          word: 'SEAL',
+          category: 'Animals',
+          clues: [
+            'Playful ocean mammal that claps its flippers',
+            'Sleek swimmer that rests on rocky coasts',
+            'Whiskered marine mammal barking on sunny rocks',
+            'Agile flipper-footed swimmer in chilly coastal waters'
+          ]
+        },
+        {
+          word: 'STAR',
+          category: 'Space',
+          clues: [
+            'Twinkling point of light in the night sky',
+            'Our Sun is the closest one to Earth',
+            'Giant glowing ball of hot gas shining across space',
+            'Forms constellations like Orion and the Big Dipper'
+          ]
+        },
+        {
+          word: 'MOON',
+          category: 'Space',
+          clues: [
+            'Bright silver orb that orbits Earth at night',
+            'Astronauts walked on its dusty craters',
+            'Changes phases from crescent to full in the night sky',
+            'Earth’s natural satellite that pulls ocean tides'
+          ]
+        },
+        {
+          word: 'CAKE',
+          category: 'Food',
+          clues: [
+            'Sweet baked treat topped with frosting and candles',
+            'Birthday dessert sliced at a party',
+            'Fluffy sponge dessert layered with icing and sprinkles',
+            'Baked celebration dessert served on party plates'
+          ]
+        },
+        {
+          word: 'TREE',
+          category: 'Nature',
+          clues: [
+            'Tall woody plant with roots, trunk, and leaves',
+            'Provides shade, acorns, and homes for birds',
+            'Oak, pine, and willow are towering examples of this plant',
+            'Grows rings inside its trunk for every year of life'
+          ]
+        },
+        {
+          word: 'SHIP',
+          category: 'Travel',
+          clues: [
+            'Large ocean vessel that sails across the sea',
+            'Steered by a captain from the bridge',
+            'Carries cargo or passengers across deep oceans',
+            'Seagoing vessel with a hull, deck, and anchor'
+          ]
+        },
+
+        // 5-Letter Words (Level 1 — 11 Words / 44 Clues)
+        {
+          word: 'TIGER',
+          category: 'Animals',
+          clues: [
+            'Big striped orange and black jungle cat',
+            'Largest wild cat species with bold stripes',
+            'Stealthy Asian big cat with unique dark stripes',
+            'Powerful striped feline prowling through tall grass'
+          ]
+        },
+        {
+          word: 'WHALE',
+          category: 'Animals',
+          clues: [
+            'Giant ocean mammal that spouts water',
+            'Largest animal swimming in Earth’s oceans',
+            'Breathes through a blowhole and sings underwater songs',
+            'Colossal marine mammal with a wide horizontal tail fluke'
+          ]
+        },
+        {
+          word: 'ZEBRA',
+          category: 'Animals',
+          clues: [
+            'African horse-like animal with black and white stripes',
+            'Grazes in herds across the grasslands',
+            'Every individual has a one-of-a-kind striped coat pattern',
+            'Striped equine native to African plains'
+          ]
+        },
+        {
+          word: 'SHARK',
+          category: 'Animals',
+          clues: [
+            'Fast ocean predator with a tall dorsal fin',
+            'Sleek swimmer that patrols coral reefs',
+            'Cartilage-boned hunter with rows of sharp teeth',
+            'Streamlined ocean swimmer slicing through waves'
+          ]
+        },
+        {
+          word: 'EAGLE',
+          category: 'Animals',
+          clues: [
+            'Majestic bird of prey with sharp eyes and talons',
+            'Soars high on wide wings above mountains',
+            'Bald and golden are famous types of this powerful raptor',
+            'Builds huge nests called eyries high on cliffs'
+          ]
+        },
+        {
+          word: 'APPLE',
+          category: 'Food',
+          clues: [
+            'Crunchy red or green fruit that grows on trees',
+            'Used to bake warm pies and press cider',
+            'Crisp orchard fruit with tiny seeds at its core',
+            'Sweet snack famously kept on a teacher’s desk'
+          ]
+        },
+        {
+          word: 'PIZZA',
+          category: 'Food',
+          clues: [
+            'Round baked flatbread topped with tomato sauce and cheese',
+            'Cut into triangular slices for dinner',
+            'Italian oven-baked pie with bubbling mozzarella',
+            'Savory crust loaded with melted cheese and toppings'
+          ]
+        },
+        {
+          word: 'CLOUD',
+          category: 'Weather',
+          clues: [
+            'Fluffy white or gray puff floating in the sky',
+            'Made of tiny water droplets high in the air',
+            'Cumulus and cirrus are wispy shapes drifting overhead',
+            'Brings shade on sunny days and rain when dark'
+          ]
+        },
+        {
+          word: 'EARTH',
+          category: 'Space',
+          clues: [
+            'Our blue and green home planet',
+            'Third planet from the Sun with oceans and continents',
+            'The only known world teeming with life and liquid seas',
+            'Takes 365 days to orbit once around the Sun'
+          ]
+        },
+        {
+          word: 'OCEAN',
+          category: 'Nature',
+          clues: [
+            'Vast body of salty water covering most of Earth',
+            'Pacific and Atlantic are two huge ones',
+            'Deep blue saltwater expanse home to whales and reefs',
+            'Covers over seventy percent of our planet’s surface'
+          ]
+        },
+        {
+          word: 'ROBOT',
+          category: 'Tech',
+          clues: [
+            'Programmable machine helper with sensors and gears',
+            'Metallic explorer like the little bot you control',
+            'Automated mechanical assistant built to perform tasks',
+            'Electronic machine guided by computer circuits'
+          ]
+        },
+
+        // 6-Letter Words (Level 2 — 15 Words / 60 Clues)
+        {
+          word: 'DOLPHIN',
+          category: 'Animals',
+          clues: [
+            'Playful leaping ocean mammal that clicks and whistles',
+            'Smart sea creature with a curved dorsal fin',
+            'Uses echolocation clicks to navigate and find fish',
+            'Acrobatic marine mammal that rides boat bow waves'
+          ]
+        },
+        {
+          word: 'TURTLE',
+          category: 'Animals',
+          clues: [
+            'Slow reptile that carries its hard shell on its back',
+            'Pulls its head and legs inside its shell for safety',
+            'Ancient shelled swimmer or pond-basking reptile',
+            'Protected by a bony domed carapace'
+          ]
+        },
+        {
+          word: 'MONKEY',
+          category: 'Animals',
+          clues: [
+            'Tree-swinging primate with a long tail that loves bananas',
+            'Clever jungle climber',
+            'Chatters in rainforest canopies and leaps between branches',
+            'Agile furry primate with grasping hands and feet'
+          ]
+        },
+        {
+          word: 'RABBIT',
+          category: 'Animals',
+          clues: [
+            'Hopping furry animal with long ears and a cotton tail',
+            'Loves munching crunchy carrots',
+            'Digs underground burrows called warrens in meadows',
+            'Twitchy-nosed hopper with strong hind legs'
+          ]
+        },
+        {
+          word: 'PLANET',
+          category: 'Space',
+          clues: [
+            'Large round world like Mars, Saturn, or Earth orbiting a star',
+            'Travels around the Sun in an orbit',
+            'Jupiter is the largest one in our solar system',
+            'Celestial world that shines by reflecting starlight'
+          ]
+        },
+        {
+          word: 'ROCKET',
+          category: 'Space',
+          clues: [
+            'Blasts off into space with fiery thrusters',
+            'Carries astronauts and satellites beyond the sky',
+            'Tall cylindrical spacecraft launching from a pad',
+            'Uses powerful jet propulsion to escape Earth’s gravity'
+          ]
+        },
+        {
+          word: 'GALAXY',
+          category: 'Space',
+          clues: [
+            'Massive swirling system of billions of stars',
+            'The Milky Way is our home one',
+            'Spiral or elliptical island of stars, gas, and dust',
+            'Andromeda is our nearest large spiral neighbor'
+          ]
+        },
+        {
+          word: 'CASTLE',
+          category: 'Places',
+          clues: [
+            'Stone fortress with tall towers, battlements, and a moat',
+            'Home to kings, queens, and knights',
+            'Medieval stronghold defended by a drawbridge',
+            'Royal stone palace with turrets and high walls'
+          ]
+        },
+        {
+          word: 'ISLAND',
+          category: 'Nature',
+          clues: [
+            'Piece of land completely surrounded by water',
+            'Tropical beach paradise in the middle of the sea',
+            'Smaller than a continent and ringed by ocean waves',
+            'Reached by boat, ferry, or airplane across the sea'
+          ]
+        },
+        {
+          word: 'FOREST',
+          category: 'Nature',
+          clues: [
+            'Large woodland area filled with tall trees and wildlife',
+            'Shady home to bears, owls, and deer',
+            'Dense ecosystem of trunks, ferns, and leafy canopies',
+            'Lush woodland trail shaded by towering branches'
+          ]
+        },
+        {
+          word: 'BRIDGE',
+          category: 'Travel',
+          clues: [
+            'Structure built to carry roads or trains over a river',
+            'Connects two sides of a canyon or valley',
+            'Suspension, arch, and draw are famous designs of this span',
+            'Lets travelers cross safely above water or traffic'
+          ]
+        },
+        {
+          word: 'GUITAR',
+          category: 'Music',
+          clues: [
+            'Six-stringed wooden or electric instrument strummed by hand',
+            'Popular band instrument with a long neck',
+            'Acoustic or electric instrument played with a pick or fingers',
+            'Has frets along its neck and tuning pegs at the head'
+          ]
+        },
+        {
+          word: 'BANANA',
+          category: 'Food',
+          clues: [
+            'Curved yellow tropical fruit that you peel before eating',
+            'Sweet creamy fruit monkeys love',
+            'Grows in hanging bunches on tall tropical plants',
+            'Potassium-rich fruit sliced over breakfast cereal'
+          ]
+        },
+        {
+          word: 'ORANGE',
+          category: 'Food',
+          clues: [
+            'Round citrus fruit packed with juicy vitamin C slices',
+            'Bright sunset color and tangy fruit',
+            'Peeled to reveal sweet segments inside a dimpled rind',
+            'Squeezed fresh every morning for breakfast juice'
+          ]
+        },
+        {
+          word: 'WINTER',
+          category: 'Weather',
+          clues: [
+            'Coldest season of the year with snow and frost',
+            'Season for sledding, mittens, and hot cocoa',
+            'Follows autumn with short days and chilly nights',
+            'Time of year for snowmen and ice skating'
+          ]
+        },
+
+        // 7-Letter Words (Level 2 & Level 3 — 10 Words / 40 Clues)
+        {
+          word: 'PENGUIN',
+          category: 'Animals',
+          clues: [
+            'Black-and-white flightless bird that waddles on ice',
+            'Swims like a torpedo in icy Antarctic waters',
+            'Tuxedo-feathered seabird using flippers instead of wings',
+            'Emperor and Adelie are famous southern polar species'
+          ]
+        },
+        {
+          word: 'GIRAFFE',
+          category: 'Animals',
+          clues: [
+            'Tallest land animal with a very long neck and spots',
+            'Eats leaves high up in African acacia trees',
+            'Has a long purple tongue and small horn-like ossicones',
+            'Towers above the savannah on stilt-like legs'
+          ]
+        },
+        {
+          word: 'CHEETAH',
+          category: 'Animals',
+          clues: [
+            'Fastest land animal on Earth with black tear-stripe marks',
+            'Spotted big cat that sprints across grasslands',
+            'Can accelerate faster than a sports car in short bursts',
+            'Slender spotted sprinter of the African plains'
+          ]
+        },
+        {
+          word: 'OCTOPUS',
+          category: 'Animals',
+          clues: [
+            'Clever sea creature with eight suction-cup arms',
+            'Can squirt ink and squeeze through tiny spaces',
+            'Three-hearted ocean mollusk that changes skin color',
+            'Eight-armed reef dweller with remarkable intelligence'
+          ]
+        },
+        {
+          word: 'VOLCANO',
+          category: 'Nature',
+          clues: [
+            'Mountain with a crater that can erupt with hot lava and ash',
+            'Fiery geological peak',
+            'Vents molten magma from deep beneath Earth’s crust',
+            'Cone-shaped peak that rumbles with steam and lava flows'
+          ]
+        },
+        {
+          word: 'RAINBOW',
+          category: 'Weather',
+          clues: [
+            'Colorful arch of seven colors in the sky after rain',
+            'Appears when sunlight shines through raindrops',
+            'Displays red, orange, yellow, green, blue, indigo, and violet',
+            'Glowing spectrum arc bridging a clearing storm sky'
+          ]
+        },
+        {
+          word: 'COMPASS',
+          category: 'Travel',
+          clues: [
+            'Navigation tool with a magnetic needle pointing north',
+            'Helps explorers find their direction',
+            'Shows North, South, East, and West on a dial',
+            'Essential pocket guide for hikers and sailors'
+          ]
+        },
+        {
+          word: 'PYRAMID',
+          category: 'Places',
+          clues: [
+            'Ancient Egyptian stone monument with triangular sides',
+            'Giant desert tomb built by pharaohs',
+            'Square-based stone wonder rising to a pointed peak',
+            'Famous ancient structure standing at Giza near the Sphinx'
+          ]
+        },
+        {
+          word: 'POPCORN',
+          category: 'Food',
+          clues: [
+            'Fluffy white movie snack popped from heated kernels',
+            'Crunchy theater treat often topped with butter',
+            'Maize kernels that burst open with a loud pop when hot',
+            'Served in striped buckets during cinema films'
+          ]
+        },
+        {
+          word: 'LANTERN',
+          category: 'Home',
+          clues: [
+            'Portable enclosed lamp carried to light dark trails',
+            'Camping light with a handle',
+            'Protects a glowing flame or bulb behind glass panes',
+            'Hung outside tents or porches for a warm glow'
+          ]
+        },
+
+        // 8-Letter Words (Level 3 — 12 Words / 48 Clues)
+        {
+          word: 'ELEPHANT',
+          category: 'Animals',
+          clues: [
+            'Largest land mammal with a long trunk, tusks, and big ears',
+            'Uses its trunk to spray water and grab leaves',
+            'Gentle gray giant known for its remarkable memory',
+            'Walks softly on padded feet across Africa and Asia'
+          ]
+        },
+        {
+          word: 'KANGAROO',
+          category: 'Animals',
+          clues: [
+            'Australian marsupial that hops on strong hind legs',
+            'Carries its baby joey inside a cozy pouch',
+            'Uses its thick muscular tail for balance while bounding',
+            'Iconic hopping mammal of the Australian outback'
+          ]
+        },
+        {
+          word: 'FLAMINGO',
+          category: 'Animals',
+          clues: [
+            'Tall pink wading bird that often stands on one leg',
+            'Long-necked tropical bird with bright pink feathers',
+            'Gets its rosy pink color from eating shrimp and algae',
+            'Filters shallow lagoon water with a curved beak'
+          ]
+        },
+        {
+          word: 'DINOSAUR',
+          category: 'Animals',
+          clues: [
+            'Prehistoric giant reptile like T-Rex or Triceratops',
+            'Roamed the Earth millions of years ago',
+            'Studied by paleontologists through fossilized bones',
+            'Stegosaurus and Velociraptor belong to this ancient group'
+          ]
+        },
+        {
+          word: 'STARFISH',
+          category: 'Animals',
+          clues: [
+            'Five-armed sea creature resting on ocean rocks and tide pools',
+            'Spiny marine animal shaped like a star',
+            'Crawls slowly using hundreds of tiny suction tube feet',
+            'Sea star that can regrow a lost arm'
+          ]
+        },
+        {
+          word: 'MOUNTAIN',
+          category: 'Nature',
+          clues: [
+            'Towering rocky peak rising high above the clouds',
+            'Climbers hike to its snowy summit',
+            'Everest and Kilimanjaro are famous towering peaks',
+            'Steep highland landform with ridges and alpine slopes'
+          ]
+        },
+        {
+          word: 'WATERFALL',
+          category: 'Nature',
+          clues: [
+            'River plunging dramatically over a steep rocky cliff',
+            'Creates mist and a roaring splash below',
+            'Niagara and Victoria are world-famous cascading falls',
+            'Stream tumbling vertically into a frothy plunge pool'
+          ]
+        },
+        {
+          word: 'SANDWICH',
+          category: 'Food',
+          clues: [
+            'Lunch meal with fillings tucked between two slices of bread',
+            'Made with bread, cheese, veggies, or peanut butter',
+            'Portable picnic favorite named after an English Earl',
+            'Stacked layers of tasty ingredients held in bread'
+          ]
+        },
+        {
+          word: 'TREASURE',
+          category: 'Adventure',
+          clues: [
+            'Chest overflowing with gold coins, jewels, and gems',
+            'Marked with an X on a pirate map',
+            'Sunken riches sought by deep-sea divers and buccaneers',
+            'Hidden hoard of precious rubies, crowns, and doubloons'
+          ]
+        },
+        {
+          word: 'SUBMARINE',
+          category: 'Travel',
+          clues: [
+            'Underwater vessel that dives deep beneath ocean waves',
+            'Uses sonar and a periscope below the sea',
+            'Fills ballast tanks with water to submerge into the deep',
+            'Undersea craft exploring dark ocean trenches'
+          ]
+        },
+        {
+          word: 'ASTEROID',
+          category: 'Space',
+          clues: [
+            'Rocky space object orbiting the Sun between Mars and Jupiter',
+            'Space rock smaller than a planet',
+            'Tumbling minor planet found in the main belt beyond Mars',
+            'Cratered cosmic boulder drifting through our solar system'
+          ]
+        },
+        {
+          word: 'TELESCOPE',
+          category: 'Space',
+          clues: [
+            'Optical tube with lenses used to zoom in on distant stars and planets',
+            'Astronomers look through it at the night sky',
+            'Hubble and James Webb are famous space-based ones',
+            'Magnifies craters on the Moon and rings around Saturn'
+          ]
+        }
+      ];
+
+      constructor(store) {
+        this.store = store;
+        this.wordBags = new Map();
+        this.clueBags = new Map();
+        this.lastWord = null;
+      }
+
+      #shuffle(arr) {
+        const copy = [...arr];
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+
+      pickNext() {
+        const lvlCfg = this.store.getLevelConfig();
+        const sourcePool = lvlCfg.isExpert ? WordBank.CRYPTIC_ENTRIES : WordBank.ENTRIES;
+        const bagKey = `${lvlCfg.isExpert ? 'expert-' : ''}${lvlCfg.minLetters}-${lvlCfg.maxLetters}`;
+        let bag = this.wordBags.get(bagKey) || [];
+
+        if (bag.length === 0) {
+          const matching = sourcePool.filter(
+            (e) => e.word.length >= lvlCfg.minLetters && e.word.length <= lvlCfg.maxLetters
+          );
+          bag = this.#shuffle(matching.length > 0 ? matching : sourcePool);
+          if (this.lastWord && bag.length > 1 && bag[0].word === this.lastWord) {
+            const swapIdx = 1 + Math.floor(Math.random() * (bag.length - 1));
+            [bag[0], bag[swapIdx]] = [bag[swapIdx], bag[0]];
+          }
+        }
+
+        const item = bag.shift();
+        this.wordBags.set(bagKey, bag);
+        this.lastWord = item.word;
+
+        let cBag = this.clueBags.get(item.word);
+        if (!cBag || cBag.length === 0) {
+          cBag = this.#shuffle(item.clues);
+        }
+        const clue = cBag.shift();
+        this.clueBags.set(item.word, cBag);
+
+        return {
+          word: item.word,
+          category: item.category,
+          clue
+        };
+      }
+
+      generateDecoys(targetWord, level, maxDecoys = 10) {
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        const targetSet = new Set(targetWord.split(''));
+        const candidates = alphabet.split('').filter((ch) => !targetSet.has(ch));
+        const shuffled = this.#shuffle(candidates);
+        const count = Math.min(maxDecoys, 5 + level * 2);
+        return shuffled.slice(0, count);
+      }
+    }
+
+    // ============================================================================
+    // MODULE 5: AudioEngine — Web Audio API SFX & British English (en-GB) Voice
+    // ============================================================================
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.sfxMuted = false;
+        this.voiceMuted = false;
+        this.preferredVoice = null;
+
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          this.#loadPreferredVoice();
+          window.speechSynthesis.onvoiceschanged = () => this.#loadPreferredVoice();
+        }
+      }
+
+      #loadPreferredVoice() {
+        try {
+          const voices = window.speechSynthesis.getVoices();
+          if (!voices || voices.length === 0) return;
+
+          const britishVoices = voices.filter(
+            (v) =>
+              v.lang &&
+              (v.lang.toLowerCase() === 'en-gb' ||
+                v.lang.toLowerCase().startsWith('en-gb') ||
+                /british|uk english|great britain/i.test(v.name))
+          );
+
+          this.preferredVoice =
+            britishVoices.find((v) =>
+              /natural|google uk|daniel|serena|kate|oliver|arthur|libby|sonia|ryan/i.test(v.name)
+            ) ||
+            britishVoices[0] ||
+            voices.find((v) => v.lang && v.lang.startsWith('en')) ||
+            voices[0];
+        } catch (err) {
+          // Ignore voice enumeration errors
+        }
+      }
+
+      unlock() {
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          }
+        } catch (err) {
+          // Audio unlock blocked or unavailable
+        }
+      }
+
+      toggleSfxMute() {
+        this.sfxMuted = !this.sfxMuted;
+        return this.sfxMuted;
+      }
+
+      toggleVoiceMute() {
+        this.voiceMuted = !this.voiceMuted;
+        if (this.voiceMuted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch (err) {
+            // Ignore speech cancel errors
+          }
+        }
+        return this.voiceMuted;
+      }
+
+      speak(text, interrupt = true) {
+        if (this.voiceMuted) return;
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+        try {
+          if (interrupt) {
+            window.speechSynthesis.cancel();
+          }
+          const utterance = new SpeechSynthesisUtterance(text);
+          if (!this.preferredVoice) {
+            this.#loadPreferredVoice();
+          }
+          utterance.lang = 'en-GB';
+          if (this.preferredVoice) {
+            utterance.voice = this.preferredVoice;
+          }
+          utterance.rate = 1.03;
+          utterance.pitch = 1.08;
+          utterance.volume = 1.0;
+          window.speechSynthesis.speak(utterance);
+        } catch (err) {
+          // SpeechSynthesis unavailable or blocked
+        }
+      }
+
+      playTone(freq, type, duration, delay = 0, vol = 0.14) {
+        if (this.sfxMuted) return;
+        this.unlock();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      playCollect(stepIndex, remainingCount) {
+        const notes = [523.25, 587.33, 659.25, 783.99, 1046.50];
+        const freq = notes[Math.min(stepIndex, notes.length - 1)];
+        this.playTone(freq, 'sine', 0.25, 0, 0.16);
+        this.playTone(freq * 1.5, 'triangle', 0.3, 0.06, 0.1);
+
+        if (remainingCount === 0) {
+          const finalPhrases = ["You're a spelling genius", 'Try another clue'];
+          const phrase = finalPhrases[Math.floor(Math.random() * finalPhrases.length)];
+          this.speak(phrase, true);
+
+          const victoryNotes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
+          victoryNotes.forEach((n, idx) => {
+            this.playTone(n, 'triangle', 0.35, 0.18 + idx * 0.08, 0.16);
+          });
+        } else if (remainingCount === 1) {
+          const penultimatePhrases = ["You're the Best", 'just one letter left'];
+          const phrase = penultimatePhrases[Math.floor(Math.random() * penultimatePhrases.length)];
+          this.speak(phrase, true);
+        } else {
+          const standardPhrases = ['well done', "That's great", 'keep going'];
+          const phrase = standardPhrases[Math.floor(Math.random() * standardPhrases.length)];
+          this.speak(phrase, true);
+        }
+      }
+
+      playWrong() {
+        this.playTone(185, 'sawtooth', 0.14, 0, 0.08);
+        this.playTone(155, 'sawtooth', 0.18, 0.11, 0.08);
+      }
+
+      playHint() {
+        this.playTone(880, 'sine', 0.18, 0, 0.12);
+        this.playTone(1174.66, 'sine', 0.25, 0.1, 0.12);
+      }
+
+      playSharkAlert() {
+        this.playTone(110, 'sawtooth', 0.32, 0, 0.14);
+        this.playTone(116.54, 'sawtooth', 0.36, 0.35, 0.15);
+        this.speak('Watch out! A shark is patrolling the maze!', true);
+      }
+
+      playSharkBite() {
+        this.playTone(140, 'sawtooth', 0.25, 0, 0.18);
+        this.playTone(95, 'sawtooth', 0.4, 0.15, 0.2);
+        this.speak('Oh no! The shark caught you!', true);
+      }
+    }
+
+    // ============================================================================
+    // MODULE 6: TextureFactory — Procedural Canvas Textures
+    // ============================================================================
+    class TextureFactory {
+      constructor(maxAnisotropy = 4) {
+        this.maxAnisotropy = maxAnisotropy;
+        this.wallTexture = this.#buildWallTexture();
+        this.floorTexture = this.#buildFloorTexture();
+      }
+
+      #configureTexture(canvas, repeat = false) {
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = this.maxAnisotropy;
+        if (repeat) {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+        }
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      #buildWallTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, 512);
+        bgGrad.addColorStop(0, '#4f6d9a');
+        bgGrad.addColorStop(1, '#364d73');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, 512, 512);
+
+        const rows = 8;
+        const cols = 4;
+        const rowH = 512 / rows;
+        const colW = 512 / cols;
+
+        for (let r = 0; r < rows; r++) {
+          const offset = (r % 2) * (colW * 0.5);
+          for (let c = -1; c <= cols; c++) {
+            const x = c * colW + offset;
+            const y = r * rowH;
+            const shade = ((r * 7 + c * 13) % 5) * 4 - 8;
+            ctx.fillStyle = `rgb(${68 + shade}, ${98 + shade}, ${142 + shade})`;
+            ctx.fillRect(x + 3, y + 3, colW - 6, rowH - 6);
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+            ctx.fillRect(x + 3, y + 3, colW - 6, 4);
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+            ctx.fillRect(x + 3, y + rowH - 7, colW - 6, 4);
+          }
+        }
+
+        return this.#configureTexture(canvas, true);
+      }
+
+      #buildFloorTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        const tiles = 4;
+        const size = 512 / tiles;
+        for (let r = 0; r < tiles; r++) {
+          for (let c = 0; c < tiles; c++) {
+            const isEven = (r + c) % 2 === 0;
+            ctx.fillStyle = isEven ? '#1e293b' : '#263449';
+            ctx.fillRect(c * size, r * size, size, size);
+
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(c * size + 2, r * size + 2, size - 4, size - 4);
+          }
+        }
+
+        return this.#configureTexture(canvas, true);
+      }
+
+      createLetterTexture(char, isHinted = false) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        const grad = ctx.createLinearGradient(0, 0, 512, 512);
+        if (isHinted) {
+          grad.addColorStop(0, '#6ee7b7');
+          grad.addColorStop(1, '#10b981');
+        } else {
+          grad.addColorStop(0, '#fef08a');
+          grad.addColorStop(0.5, '#facc15');
+          grad.addColorStop(1, '#f59e0b');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 512);
+
+        ctx.strokeStyle = isHinted ? '#064e3b' : '#78350f';
+        ctx.lineWidth = 22;
+        ctx.strokeRect(20, 20, 472, 472);
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(34, 34, 444, 444);
+
+        ctx.font = 'bold 310px "Fredoka", "Inter", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+        ctx.fillText(char, 262, 274);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(char, 256, 266);
+
+        return this.#configureTexture(canvas, false);
+      }
+    }
+
+    // ============================================================================
+    // MODULE 7: MazeGenerator — Procedural Maze Carving, Cell Topology & BFS Path
+    // ============================================================================
+    class MazeGenerator {
+      static generate(rows, cols) {
+        const grid = Array.from({ length: rows }, () => Array(cols).fill(1));
+
+        const carve = (r, c) => {
+          grid[r][c] = 0;
+          const dirs = [
+            [-2, 0],
+            [2, 0],
+            [0, -2],
+            [0, 2]
+          ].sort(() => Math.random() - 0.5);
+
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr > 0 && nr < rows - 1 && nc > 0 && nc < cols - 1 && grid[nr][nc] === 1) {
+              grid[r + dr / 2][c + dc / 2] = 0;
+              carve(nr, nc);
+            }
+          }
+        };
+
+        carve(1, 1);
+
+        const extraOpenings = Math.floor((rows * cols) / 18);
+        for (let i = 0; i < extraOpenings; i++) {
+          const rr = 2 + Math.floor(Math.random() * (rows - 4));
+          const cc = 2 + Math.floor(Math.random() * (cols - 4));
+          if (grid[rr][cc] === 1) {
+            const openNS = grid[rr - 1][cc] === 0 && grid[rr + 1][cc] === 0;
+            const openEW = grid[rr][cc - 1] === 0 && grid[rr][cc + 1] === 0;
+            if (openNS || openEW) {
+              grid[rr][cc] = 0;
+            }
+          }
+        }
+
+        return grid;
+      }
+
+      static countOpenNeighbors(grid, r, c) {
+        let count = 0;
+        if (grid[r - 1]?.[c] === 0) count++;
+        if (grid[r + 1]?.[c] === 0) count++;
+        if (grid[r]?.[c - 1] === 0) count++;
+        if (grid[r]?.[c + 1] === 0) count++;
+        return count;
+      }
+
+      static classifySpawnCells(grid, originR = 1, originC = 1) {
+        const rows = grid.length;
+        const cols = grid[0].length;
+        const targetCandidates = [];
+        const safeDecoyCells = [];
+        const fallbackDecoyCells = [];
+
+        for (let r = 1; r < rows - 1; r++) {
+          for (let c = 1; c < cols - 1; c++) {
+            if (grid[r][c] !== 0) continue;
+            const manhattanFromOrigin = Math.abs(r - originR) + Math.abs(c - originC);
+            if (manhattanFromOrigin < Config.MIN_SPAWN_MANHATTAN) continue;
+
+            const neighbors = MazeGenerator.countOpenNeighbors(grid, r, c);
+            targetCandidates.push({ r, c, neighbors, dist: manhattanFromOrigin });
+
+            if (neighbors === 1 || neighbors >= 3) {
+              safeDecoyCells.push({ r, c, neighbors });
+            } else {
+              fallbackDecoyCells.push({ r, c, neighbors });
+            }
+          }
+        }
+
+        safeDecoyCells.sort((a, b) => {
+          if (a.neighbors === 1 && b.neighbors !== 1) return -1;
+          if (b.neighbors === 1 && a.neighbors !== 1) return 1;
+          return Math.random() - 0.5;
+        });
+
+        return {
+          targetCandidates: targetCandidates.sort(() => Math.random() - 0.5),
+          decoyCandidates: [
+            ...safeDecoyCells,
+            ...fallbackDecoyCells.sort(() => Math.random() - 0.5)
+          ]
+        };
+      }
+
+      static findOppositeCornerCell(grid, playerR = 1, playerC = 1) {
+        const rows = grid.length;
+        const cols = grid[0].length;
+
+        const targetR = playerR < rows / 2 ? rows - 2 : 1;
+        const targetC = playerC < cols / 2 ? cols - 2 : 1;
+
+        if (grid[targetR]?.[targetC] === 0) {
+          return { r: targetR, c: targetC };
+        }
+
+        let best = { r: rows - 2, c: cols - 2 };
+        let bestDist = Infinity;
+        for (let r = 1; r < rows - 1; r++) {
+          for (let c = 1; c < cols - 1; c++) {
+            if (grid[r][c] !== 0) continue;
+            const d = Math.abs(r - targetR) + Math.abs(c - targetC);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { r, c };
+            }
+          }
+        }
+        return best;
+      }
+
+      static findShortestPath(grid, startR, startC, goalR, goalC) {
+        const rows = grid.length;
+        const cols = grid[0].length;
+        const sr = Math.max(1, Math.min(rows - 2, startR));
+        const sc = Math.max(1, Math.min(cols - 2, startC));
+
+        const queue = [[sr, sc]];
+        const visited = Array.from({ length: rows }, () => Array(cols).fill(false));
+        const parent = Array.from({ length: rows }, () => Array(cols).fill(null));
+        visited[sr][sc] = true;
+
+        const dirs = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1]
+        ];
+
+        while (queue.length > 0) {
+          const [r, c] = queue.shift();
+          if (r === goalR && c === goalC) {
+            const path = [];
+            let curr = [goalR, goalC];
+            while (curr) {
+              path.unshift({ r: curr[0], c: curr[1] });
+              curr = parent[curr[0]][curr[1]];
+            }
+            return path;
+          }
+
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (
+              nr >= 0 &&
+              nr < rows &&
+              nc >= 0 &&
+              nc < cols &&
+              !visited[nr][nc] &&
+              grid[nr][nc] === 0
+            ) {
+              visited[nr][nc] = true;
+              parent[nr][nc] = [r, c];
+              queue.push([nr, nc]);
+            }
+          }
+        }
+        return [];
+      }
+
+      static gridToWorld(r, c, rows, cols) {
+        const offsetX = ((cols - 1) * Config.TILE_SIZE) / 2;
+        const offsetZ = ((rows - 1) * Config.TILE_SIZE) / 2;
+        return {
+          x: c * Config.TILE_SIZE - offsetX,
+          z: r * Config.TILE_SIZE - offsetZ
+        };
+      }
+
+      static worldToGrid(wx, wz, rows, cols) {
+        const offsetX = ((cols - 1) * Config.TILE_SIZE) / 2;
+        const offsetZ = ((rows - 1) * Config.TILE_SIZE) / 2;
+        const halfTile = Config.TILE_SIZE * 0.5;
+        return {
+          c: Math.floor((wx + offsetX + halfTile) / Config.TILE_SIZE),
+          r: Math.floor((wz + offsetZ + halfTile) / Config.TILE_SIZE)
+        };
+      }
+    }
+
+    // ============================================================================
+    // MODULE 8: Renderer3D — Three.js Scene, Lighting, World Meshes & Camera Rig
+    // ============================================================================
+    class Renderer3D {
+      constructor(containerEl, store) {
+        this.container = containerEl;
+        this.store = store;
+
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(Config.COLORS.BG_SKY);
+        this.scene.fog = new THREE.FogExp2(Config.COLORS.BG_SKY, 0.011);
+
+        this.camera = new THREE.PerspectiveCamera(
+          Config.CAMERA.FOV,
+          Math.max(1, containerEl.clientWidth) / Math.max(1, containerEl.clientHeight),
+          Config.CAMERA.NEAR,
+          Config.CAMERA.FAR
+        );
+
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          powerPreference: 'high-performance'
+        });
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer.setSize(containerEl.clientWidth, containerEl.clientHeight);
+        this.renderer.outputEncoding = THREE.sRGBEncoding;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.08;
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.domElement.id = 'game-canvas';
+        containerEl.appendChild(this.renderer.domElement);
+
+        this.textures = new TextureFactory(this.renderer.capabilities.getMaxAnisotropy());
+
+        this.wallMaterial = new THREE.MeshStandardMaterial({
+          map: this.textures.wallTexture,
+          roughness: 0.62,
+          metalness: 0.08
+        });
+
+        this.wallCapMaterial = new THREE.MeshStandardMaterial({
+          color: Config.COLORS.WALL_CAP,
+          roughness: 0.45,
+          metalness: 0.15
+        });
+
+        this.mazeGroup = new THREE.Group();
+        this.lettersGroup = new THREE.Group();
+        this.particlesGroup = new THREE.Group();
+        this.scene.add(this.mazeGroup);
+        this.scene.add(this.lettersGroup);
+        this.scene.add(this.particlesGroup);
+
+        this.letterItems = [];
+        this.particles = [];
+        this.desiredCamPos = new THREE.Vector3();
+        this.lookTarget = new THREE.Vector3();
+
+        this.#initLights();
+      }
+
+      #initLights() {
+        const ambient = new THREE.AmbientLight(0xdbeafe, 0.42);
+        this.scene.add(ambient);
+
+        const hemi = new THREE.HemisphereLight(0x93c5fd, 0x334155, 0.65);
+        hemi.position.set(0, 30, 0);
+        this.scene.add(hemi);
+
+        this.dirLight = new THREE.DirectionalLight(0xfff7ed, 1.05);
+        this.dirLight.position.set(18, 34, 22);
+        this.dirLight.castShadow = true;
+        this.dirLight.shadow.mapSize.width = 2048;
+        this.dirLight.shadow.mapSize.height = 2048;
+        this.dirLight.shadow.camera.near = 4;
+        this.dirLight.shadow.camera.far = 110;
+        this.dirLight.shadow.bias = -0.0005;
+        this.dirLight.shadow.normalBias = 0.025;
+        this.scene.add(this.dirLight);
+        this.scene.add(this.dirLight.target);
+
+        const rim = new THREE.DirectionalLight(0x38bdf8, 0.35);
+        rim.position.set(-20, 18, -22);
+        this.scene.add(rim);
+      }
+
+      #clearGroup(group) {
+        while (group.children.length > 0) {
+          const child = group.children[0];
+          group.remove(child);
+          if (child.geometry) child.geometry.dispose();
+        }
+      }
+
+      buildMazeGeometry(grid) {
+        this.#clearGroup(this.mazeGroup);
+        this.#clearGroup(this.particlesGroup);
+        this.particles = [];
+
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+        const totalW = cols * Config.TILE_SIZE;
+        const totalD = rows * Config.TILE_SIZE;
+
+        const halfSpan = Math.max(totalW, totalD) * 0.62;
+        this.dirLight.shadow.camera.left = -halfSpan;
+        this.dirLight.shadow.camera.right = halfSpan;
+        this.dirLight.shadow.camera.top = halfSpan;
+        this.dirLight.shadow.camera.bottom = -halfSpan;
+        this.dirLight.shadow.camera.updateProjectionMatrix();
+
+        const floorTex = this.textures.floorTexture.clone();
+        floorTex.repeat.set(cols / 2, rows / 2);
+        floorTex.needsUpdate = true;
+
+        const floorGeo = new THREE.PlaneGeometry(totalW + Config.TILE_SIZE, totalD + Config.TILE_SIZE);
+        floorGeo.rotateX(-Math.PI / 2);
+        const floorMat = new THREE.MeshStandardMaterial({
+          map: floorTex,
+          roughness: 0.82,
+          metalness: 0.06
+        });
+        const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        floorMesh.position.y = -0.02;
+        floorMesh.receiveShadow = true;
+        this.mazeGroup.add(floorMesh);
+
+        const wallInset = Config.TILE_SIZE * Config.WALL_INSET_RATIO;
+        const wallGeo = new THREE.BoxGeometry(wallInset, Config.WALL_HEIGHT, wallInset);
+        const capGeo = new THREE.BoxGeometry(wallInset * 1.01, 0.14, wallInset * 1.01);
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            if (grid[r][c] === 1) {
+              const pos = MazeGenerator.gridToWorld(r, c, rows, cols);
+              const wallMesh = new THREE.Mesh(wallGeo, this.wallMaterial);
+              wallMesh.position.set(pos.x, Config.WALL_HEIGHT / 2, pos.z);
+              wallMesh.castShadow = true;
+              wallMesh.receiveShadow = true;
+              this.mazeGroup.add(wallMesh);
+
+              const capMesh = new THREE.Mesh(capGeo, this.wallCapMaterial);
+              capMesh.position.set(pos.x, Config.WALL_HEIGHT + 0.06, pos.z);
+              capMesh.receiveShadow = true;
+              this.mazeGroup.add(capMesh);
+            }
+          }
+        }
+      }
+
+      populateLetters(grid, targetChars, decoyChars, avoidCell = { r: 1, c: 1 }) {
+        this.#clearGroup(this.lettersGroup);
+        this.letterItems = [];
+
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+
+        const { targetCandidates, decoyCandidates } = MazeGenerator.classifySpawnCells(
+          grid,
+          avoidCell.r,
+          avoidCell.c
+        );
+        const usedKeys = new Set([`${avoidCell.r},${avoidCell.c}`]);
+        const spawnPlan = [];
+
+        for (const char of targetChars) {
+          const cell = targetCandidates.find((c) => !usedKeys.has(`${c.r},${c.c}`));
+          if (cell) {
+            usedKeys.add(`${cell.r},${cell.c}`);
+            spawnPlan.push({ char, isTarget: true, r: cell.r, c: cell.c });
+          }
+        }
+
+        for (const char of decoyChars) {
+          const cell = decoyCandidates.find((c) => !usedKeys.has(`${c.r},${c.c}`));
+          if (cell) {
+            usedKeys.add(`${cell.r},${cell.c}`);
+            spawnPlan.push({ char, isTarget: false, r: cell.r, c: cell.c });
+          }
+        }
+
+        const isExpert = Boolean(this.store.getLevelConfig().isExpert);
+        const cubeSize = isExpert ? Config.EXPERT_CUBE_SIZE : Config.CUBE_SIZE;
+        const cubeFloatY = isExpert ? Config.CUBE_FLOAT_Y - 0.12 : Config.CUBE_FLOAT_Y;
+        const ringInner = isExpert ? 0.46 : 0.62;
+        const ringOuter = isExpert ? 0.66 : 0.88;
+
+        const cubeGeo = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
+        const ringGeo = new THREE.RingGeometry(ringInner, ringOuter, 32);
+        ringGeo.rotateX(-Math.PI / 2);
+
+        for (const entry of spawnPlan) {
+          const pos = MazeGenerator.gridToWorld(entry.r, entry.c, rows, cols);
+          const cubeMat = new THREE.MeshStandardMaterial({
+            map: this.textures.createLetterTexture(entry.char, false),
+            roughness: 0.32,
+            metalness: 0.1
+          });
+          const cube = new THREE.Mesh(cubeGeo, cubeMat);
+          cube.position.set(pos.x, cubeFloatY, pos.z);
+          cube.castShadow = true;
+          this.lettersGroup.add(cube);
+
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: Config.COLORS.RING_DEFAULT,
+            transparent: true,
+            opacity: 0.65,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          });
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.position.set(pos.x, 0.01, pos.z);
+          this.lettersGroup.add(ring);
+
+          this.letterItems.push({
+            mesh: cube,
+            ringMesh: ring,
+            baseX: pos.x,
+            baseZ: pos.z,
+            baseY: cubeFloatY,
+            char: entry.char,
+            isTarget: entry.isTarget,
+            collected: false,
+            cooldown: 0,
+            shakeTimer: 0,
+            r: entry.r,
+            c: entry.c,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      setItemHintStyle(item, isHinted) {
+        if (!item || item.collected) return;
+        if (item.mesh.material.map) item.mesh.material.map.dispose();
+        item.mesh.material.map = this.textures.createLetterTexture(item.char, isHinted);
+        item.mesh.material.needsUpdate = true;
+        item.ringMesh.material.color.setHex(
+          isHinted ? Config.COLORS.RING_HINT : Config.COLORS.RING_DEFAULT
+        );
+      }
+
+      triggerDecoyShake(item) {
+        if (!item) return;
+        item.shakeTimer = 0.45;
+      }
+
+      collectLetterMesh(item) {
+        item.collected = true;
+        this.lettersGroup.remove(item.mesh);
+        this.lettersGroup.remove(item.ringMesh);
+      }
+
+      spawnBurst(x, y, z, colorHex, count = 20) {
+        const geo = new THREE.SphereGeometry(0.11, 8, 8);
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        for (let i = 0; i < count; i++) {
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(x, y, z);
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 2.0 + Math.random() * 4.5;
+          this.particlesGroup.add(mesh);
+          this.particles.push({
+            mesh,
+            vx: Math.cos(angle) * speed,
+            vy: 2.5 + Math.random() * 4.0,
+            vz: Math.sin(angle) * speed,
+            life: 0.75 + Math.random() * 0.35
+          });
+        }
+      }
+
+      updateEffects(dt, elapsed) {
+        for (const item of this.letterItems) {
+          if (item.collected) continue;
+
+          if (item.cooldown > 0) item.cooldown = Math.max(0, item.cooldown - dt);
+
+          item.mesh.rotation.y = elapsed * 1.65 + item.phase;
+          const restY = item.baseY ?? Config.CUBE_FLOAT_Y;
+          item.mesh.position.y = restY + Math.sin(elapsed * 3.0 + item.phase) * 0.18;
+
+          if (item.shakeTimer > 0) {
+            item.shakeTimer = Math.max(0, item.shakeTimer - dt);
+            const shakeOffset = Math.sin(item.shakeTimer * 52) * 0.22 * (item.shakeTimer / 0.45);
+            item.mesh.position.x = item.baseX + shakeOffset;
+            item.mesh.rotation.z = shakeOffset * 0.8;
+          } else {
+            item.mesh.position.x = item.baseX;
+            item.mesh.rotation.z = 0;
+          }
+
+          const ringPulse = 0.94 + Math.sin(elapsed * 3.0 + item.phase) * 0.1;
+          item.ringMesh.scale.set(ringPulse, ringPulse, 1);
+
+          if (this.store.hintTimer > 0 && this.store.hintedItem === item) {
+            const pulse = 1.14 + Math.sin(elapsed * 10) * 0.12;
+            item.mesh.scale.set(pulse, pulse, pulse);
+          } else {
+            item.mesh.scale.set(1, 1, 1);
+          }
+        }
+
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const p = this.particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            this.particlesGroup.remove(p.mesh);
+            this.particles.splice(i, 1);
+          } else {
+            p.vy -= 9.8 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y += p.vy * dt;
+            p.mesh.position.z += p.vz * dt;
+            const s = Math.max(0.01, p.life);
+            p.mesh.scale.set(s, s, s);
+          }
+        }
+      }
+
+      #resolveCameraWallCollision(targetPos, desiredPos) {
+        const dir = new THREE.Vector3().subVectors(desiredPos, targetPos);
+        const maxDist = dir.length();
+        if (maxDist < 0.01) return desiredPos;
+        dir.normalize();
+
+        const steps = 14;
+        const safePos = targetPos.clone();
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+
+        for (let i = 1; i <= steps; i++) {
+          const t = (maxDist * i) / steps;
+          const testPos = targetPos.clone().addScaledVector(dir, t);
+          if (testPos.y > Config.WALL_HEIGHT + 0.55) {
+            safePos.copy(testPos);
+            continue;
+          }
+          const { r, c } = MazeGenerator.worldToGrid(testPos.x, testPos.z, rows, cols);
+          const hitsWall =
+            r >= 0 && r < rows && c >= 0 && c < cols && this.store.grid[r][c] === 1;
+
+          if (hitsWall) {
+            safePos.lerp(targetPos, 0.15);
+            safePos.y = Math.max(safePos.y, Config.WALL_HEIGHT + 1.15);
+            break;
+          }
+          safePos.copy(testPos);
+        }
+        return safePos;
+      }
+
+      updateCamera(dt, playerPos, playerRotY) {
+        this.lookTarget.set(playerPos.x, 1.15, playerPos.z);
+        const zoom = this.store.cameraZoom;
+
+        if (this.store.cameraMode === 'angled') {
+          const dist = Config.CAMERA.ANGLED_DIST * zoom;
+          const height = (Config.CAMERA.ANGLED_HEIGHT + this.store.orbitPitch * 10.0) * zoom;
+          this.desiredCamPos.set(
+            playerPos.x + Math.sin(this.store.orbitYaw) * dist,
+            Math.max(6.2, height),
+            playerPos.z + Math.cos(this.store.orbitYaw) * dist
+          );
+          this.camera.position.lerp(this.desiredCamPos, Math.min(1, dt * 8.0));
+        } else {
+          const yaw = playerRotY + Math.PI + this.store.orbitYaw;
+          const chaseDist = Config.CAMERA.CHASE_DIST * zoom;
+          const chaseHeight = (Config.CAMERA.CHASE_HEIGHT + this.store.orbitPitch * 3.5) * zoom;
+          this.desiredCamPos.set(
+            playerPos.x + Math.sin(yaw) * chaseDist,
+            Math.max(2.9, chaseHeight),
+            playerPos.z + Math.cos(yaw) * chaseDist
+          );
+          const safePos = this.#resolveCameraWallCollision(this.lookTarget, this.desiredCamPos);
+          this.camera.position.lerp(safePos, Math.min(1, dt * 7.5));
+        }
+
+        this.camera.lookAt(this.lookTarget);
+      }
+
+      resize() {
+        const width = Math.max(1, this.container.clientWidth);
+        const height = Math.max(1, this.container.clientHeight);
+        this.camera.aspect = width / height;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer.setSize(width, height);
+      }
+
+      render() {
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    // ============================================================================
+    // MODULE 9: PlayerController — Explorer Avatar & Circle-vs-AABB Sliding
+    // ============================================================================
+    class PlayerController {
+      constructor(scene, store, bus) {
+        this.store = store;
+        this.bus = bus;
+
+        this.root = new THREE.Group();
+        this.bodyGroup = new THREE.Group();
+        this.root.add(this.bodyGroup);
+        scene.add(this.root);
+
+        this.#buildAvatarMesh();
+      }
+
+      #buildAvatarMesh() {
+        const shadowGeo = new THREE.CircleGeometry(0.66, 28);
+        shadowGeo.rotateX(-Math.PI / 2);
+        const shadowMat = new THREE.MeshBasicMaterial({
+          color: 0x020617,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false
+        });
+        const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+        contactShadow.position.y = 0.015;
+        this.root.add(contactShadow);
+
+        const baseMesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.46, 0.54, 0.28, 24),
+          new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.3 })
+        );
+        baseMesh.position.y = 0.16;
+        baseMesh.castShadow = true;
+        baseMesh.receiveShadow = true;
+        this.bodyGroup.add(baseMesh);
+
+        const torsoMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.48, 24, 20),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.15 })
+        );
+        torsoMesh.position.y = 0.62;
+        torsoMesh.castShadow = true;
+        torsoMesh.receiveShadow = true;
+        this.bodyGroup.add(torsoMesh);
+
+        const headMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.36, 24, 20),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.1 })
+        );
+        headMesh.position.y = 1.16;
+        headMesh.castShadow = true;
+        this.bodyGroup.add(headMesh);
+
+        const visorMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.18, 0.22),
+          new THREE.MeshStandardMaterial({
+            color: 0x0f172a,
+            emissive: 0x22d3ee,
+            emissiveIntensity: 0.75,
+            roughness: 0.15
+          })
+        );
+        visorMesh.position.set(0, 1.18, 0.26);
+        this.bodyGroup.add(visorMesh);
+
+        const antennaStem = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.03, 0.04, 0.26, 10),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 })
+        );
+        antennaStem.position.y = 1.58;
+        this.bodyGroup.add(antennaStem);
+
+        const antennaTip = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 14, 14),
+          new THREE.MeshStandardMaterial({
+            color: 0xfacc15,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 0.85
+          })
+        );
+        antennaTip.position.y = 1.74;
+        this.bodyGroup.add(antennaTip);
+      }
+
+      spawnAt(x, z) {
+        this.root.position.set(x, 0, z);
+        this.root.rotation.y = 0;
+      }
+
+      faceToward(wx, wz) {
+        const dx = wx - this.root.position.x;
+        const dz = wz - this.root.position.z;
+        if (Math.hypot(dx, dz) > 0.05) {
+          this.root.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+
+      resolveCollisions(wx, wz) {
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+        const tile = Config.TILE_SIZE;
+        const halfTile = tile * 0.5;
+        const radius = Config.PLAYER_RADIUS_RATIO * tile;
+        const offsetX = ((cols - 1) * tile) / 2;
+        const offsetZ = ((rows - 1) * tile) / 2;
+
+        let x = wx;
+        let z = wz;
+
+        const centerC = Math.floor((x + offsetX + halfTile) / tile);
+        const centerR = Math.floor((z + offsetZ + halfTile) / tile);
+
+        for (let pass = 0; pass < 2; pass++) {
+          for (let r = centerR - 1; r <= centerR + 1; r++) {
+            for (let c = centerC - 1; c <= centerC + 1; c++) {
+              const isSolid =
+                r < 0 || r >= rows || c < 0 || c >= cols || this.store.grid[r][c] === 1;
+              if (!isSolid) continue;
+
+              const tileCenterX = c * tile - offsetX;
+              const tileCenterZ = r * tile - offsetZ;
+              const minX = tileCenterX - halfTile;
+              const maxX = tileCenterX + halfTile;
+              const minZ = tileCenterZ - halfTile;
+              const maxZ = tileCenterZ + halfTile;
+
+              const closestX = Math.max(minX, Math.min(x, maxX));
+              const closestZ = Math.max(minZ, Math.min(z, maxZ));
+
+              const dx = x - closestX;
+              const dz = z - closestZ;
+              const distSq = dx * dx + dz * dz;
+
+              if (distSq < radius * radius) {
+                const dist = Math.sqrt(distSq);
+                if (dist > 0.0001) {
+                  const overlap = radius - dist;
+                  x += (dx / dist) * overlap;
+                  z += (dz / dist) * overlap;
+                } else {
+                  const penLeft = Math.abs(x - minX);
+                  const penRight = Math.abs(maxX - x);
+                  const penTop = Math.abs(z - minZ);
+                  const penBottom = Math.abs(maxZ - z);
+                  const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+                  if (minPen === penLeft) x = minX - radius;
+                  else if (minPen === penRight) x = maxX + radius;
+                  else if (minPen === penTop) z = minZ - radius;
+                  else z = maxZ + radius;
+                }
+              }
+            }
+          }
+        }
+
+        return { x, z };
+      }
+
+      update(dt, elapsed, camera, letterItems) {
+        if (this.store.isRoundOver || this.store.isWelcomeOpen) {
+          this.bodyGroup.position.y = Math.sin(elapsed * 3.5) * 0.03;
+          return;
+        }
+
+        const { up, down, left, right } = this.store.keys;
+        const inputStrafe = (right ? 1 : 0) - (left ? 1 : 0);
+        const inputForward = (up ? 1 : 0) - (down ? 1 : 0);
+
+        let worldMoveX = 0;
+        let worldMoveZ = 0;
+
+        if (this.store.dragMoveActive && this.store.dragTargetX !== null && this.store.dragTargetZ !== null) {
+          const dx = this.store.dragTargetX - this.root.position.x;
+          const dz = this.store.dragTargetZ - this.root.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.12) {
+            worldMoveX = dx / dist;
+            worldMoveZ = dz / dist;
+          }
+        } else if (this.store.cameraMode === 'angled') {
+          const moveX = inputStrafe;
+          const moveZ = -inputForward;
+          if (moveX !== 0 || moveZ !== 0) {
+            const cosY = Math.cos(this.store.orbitYaw);
+            const sinY = Math.sin(this.store.orbitYaw);
+            worldMoveX = moveX * cosY + moveZ * sinY;
+            worldMoveZ = -moveX * sinY + moveZ * cosY;
+          }
+        } else {
+          if (inputStrafe !== 0 && inputForward === 0) {
+            this.root.rotation.y -= inputStrafe * 2.5 * dt;
+            const rightX = Math.cos(this.root.rotation.y);
+            const rightZ = -Math.sin(this.root.rotation.y);
+            worldMoveX = -rightX * inputStrafe * 0.55;
+            worldMoveZ = -rightZ * inputStrafe * 0.55;
+          } else if (inputForward !== 0 || inputStrafe !== 0) {
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            forward.y = 0;
+            if (forward.lengthSq() < 0.0001) {
+              forward.set(Math.sin(this.root.rotation.y), 0, Math.cos(this.root.rotation.y));
+            } else {
+              forward.normalize();
+            }
+            const rightVec = new THREE.Vector3()
+              .crossVectors(forward, new THREE.Vector3(0, 1, 0))
+              .normalize();
+
+            worldMoveX = forward.x * inputForward + rightVec.x * inputStrafe * 0.75;
+            worldMoveZ = forward.z * inputForward + rightVec.z * inputStrafe * 0.75;
+          }
+        }
+
+        const len = Math.hypot(worldMoveX, worldMoveZ);
+        if (len > 0.001) {
+          worldMoveX /= len;
+          worldMoveZ /= len;
+
+          const rawNextX = this.root.position.x + worldMoveX * Config.PLAYER_SPEED * dt;
+          const rawNextZ = this.root.position.z + worldMoveZ * Config.PLAYER_SPEED * dt;
+
+          const resolved = this.resolveCollisions(rawNextX, rawNextZ);
+          this.root.position.x = resolved.x;
+          this.root.position.z = resolved.z;
+
+          const faceX = this.store.cameraMode === 'chase' && inputForward < 0 ? -worldMoveX : worldMoveX;
+          const faceZ = this.store.cameraMode === 'chase' && inputForward < 0 ? -worldMoveZ : worldMoveZ;
+          const targetAngle = Math.atan2(faceX, faceZ);
+          let angleDiff = targetAngle - this.root.rotation.y;
+          while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+          while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+          this.root.rotation.y += angleDiff * Math.min(1, dt * 12);
+
+          this.bodyGroup.position.y = Math.abs(Math.sin(elapsed * 12)) * 0.08;
+        } else {
+          this.bodyGroup.position.y = Math.sin(elapsed * 3.5) * 0.03;
+        }
+
+        this.#checkLetterCollisions(letterItems);
+      }
+
+      #checkLetterCollisions(letterItems) {
+        const isExpert = Boolean(this.store.getLevelConfig().isExpert);
+        const targetRadius = Config.TARGET_PICKUP_RATIO * Config.TILE_SIZE;
+        const decoyRadius =
+          (isExpert ? Config.EXPERT_DECOY_PICKUP_RATIO : Config.DECOY_PICKUP_RATIO) *
+          Config.TILE_SIZE;
+
+        for (const item of letterItems) {
+          if (item.collected) continue;
+
+          const dx = this.root.position.x - item.baseX;
+          const dz = this.root.position.z - item.baseZ;
+          const dist = Math.hypot(dx, dz);
+
+          const slotIndex = this.store.findEmptySlotForChar(item.char);
+          const isNeeded = slotIndex !== -1;
+          const triggerRadius = isNeeded ? targetRadius : decoyRadius;
+
+          if (dist < triggerRadius) {
+            if (isNeeded) {
+              this.bus.emit('letter:collected', { item, slotIndex });
+            } else {
+              if (dist > 0.001) {
+                const pushDist = decoyRadius - dist + 0.18;
+                const resolved = this.resolveCollisions(
+                  this.root.position.x + (dx / dist) * pushDist,
+                  this.root.position.z + (dz / dist) * pushDist
+                );
+                this.root.position.x = resolved.x;
+                this.root.position.z = resolved.z;
+              }
+              if (item.cooldown <= 0) {
+                item.cooldown = Config.DECOY_COOLDOWN;
+                this.bus.emit('letter:rejected', { item });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // ============================================================================
+    // MODULE 9B: SharkController — Opposite-Corner Blind Patrol & Zoom-Linked Speed
+    // ============================================================================
+    class SharkController {
+      constructor(scene, store, bus) {
+        this.store = store;
+        this.bus = bus;
+
+        this.root = new THREE.Group();
+        this.bodyGroup = new THREE.Group();
+        this.tailGroup = new THREE.Group();
+        this.root.add(this.bodyGroup);
+        this.root.visible = false;
+        scene.add(this.root);
+
+        this.patrolTarget = null;
+        this.prevCell = null;
+
+        this.#buildSharkMesh();
+      }
+
+      #buildSharkMesh() {
+        const ringGeo = new THREE.RingGeometry(0.68, 0.92, 32);
+        ringGeo.rotateX(-Math.PI / 2);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        this.dangerRing = new THREE.Mesh(ringGeo, ringMat);
+        this.dangerRing.position.y = 0.02;
+        this.root.add(this.dangerRing);
+
+        const hullMat = new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          roughness: 0.35,
+          metalness: 0.25
+        });
+        const bellyMat = new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          roughness: 0.4
+        });
+        const eyeMat = new THREE.MeshStandardMaterial({
+          color: 0xf43f5e,
+          emissive: 0xf43f5e,
+          emissiveIntensity: 0.95
+        });
+
+        const torso = new THREE.Mesh(new THREE.SphereGeometry(0.56, 22, 18), hullMat);
+        torso.scale.set(0.86, 0.85, 1.78);
+        torso.position.set(0, 0.72, 0.05);
+        torso.castShadow = true;
+        this.bodyGroup.add(torso);
+
+        const belly = new THREE.Mesh(new THREE.SphereGeometry(0.48, 20, 14), bellyMat);
+        belly.scale.set(0.82, 0.5, 1.6);
+        belly.position.set(0, 0.56, 0.08);
+        this.bodyGroup.add(belly);
+
+        const snout = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.82, 20), hullMat);
+        snout.rotation.x = Math.PI / 2;
+        snout.scale.set(0.95, 1, 0.75);
+        snout.position.set(0, 0.72, 1.18);
+        snout.castShadow = true;
+        this.bodyGroup.add(snout);
+
+        const dorsalShape = new THREE.ConeGeometry(0.24, 0.78, 12);
+        const dorsalFin = new THREE.Mesh(dorsalShape, hullMat);
+        dorsalFin.rotation.x = -0.28;
+        dorsalFin.scale.set(0.32, 1, 1.15);
+        dorsalFin.position.set(0, 1.38, -0.05);
+        dorsalFin.castShadow = true;
+        this.bodyGroup.add(dorsalFin);
+
+        const finGeo = new THREE.ConeGeometry(0.22, 0.75, 12);
+        const leftFin = new THREE.Mesh(finGeo, hullMat);
+        leftFin.rotation.set(0.2, 0, Math.PI * 0.42);
+        leftFin.scale.set(0.28, 1, 0.85);
+        leftFin.position.set(-0.62, 0.55, 0.28);
+        this.bodyGroup.add(leftFin);
+
+        const rightFin = new THREE.Mesh(finGeo, hullMat);
+        rightFin.rotation.set(0.2, 0, -Math.PI * 0.42);
+        rightFin.scale.set(0.28, 1, 0.85);
+        rightFin.position.set(0.62, 0.55, 0.28);
+        this.bodyGroup.add(rightFin);
+
+        const eyeGeo = new THREE.SphereGeometry(0.08, 12, 12);
+        const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+        leftEye.position.set(-0.34, 0.84, 0.86);
+        const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+        rightEye.position.set(0.34, 0.84, 0.86);
+        this.bodyGroup.add(leftEye, rightEye);
+
+        this.tailGroup.position.set(0, 0.72, -0.82);
+        const tailStem = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.65, 14), hullMat);
+        tailStem.rotation.x = -Math.PI / 2;
+        tailStem.position.set(0, 0, -0.25);
+        this.tailGroup.add(tailStem);
+
+        const upperFluke = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.68, 10), hullMat);
+        upperFluke.rotation.x = -0.45;
+        upperFluke.scale.set(0.25, 1, 0.9);
+        upperFluke.position.set(0, 0.26, -0.58);
+        this.tailGroup.add(upperFluke);
+
+        const lowerFluke = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.48, 10), hullMat);
+        lowerFluke.rotation.x = Math.PI + 0.45;
+        lowerFluke.scale.set(0.25, 1, 0.9);
+        lowerFluke.position.set(0, -0.18, -0.54);
+        this.tailGroup.add(lowerFluke);
+
+        this.bodyGroup.add(this.tailGroup);
+      }
+
+      spawnForMaze(playerR = 1, playerC = 1) {
+        this.patrolTarget = null;
+        this.prevCell = null;
+
+        if (!this.store.challengeMode) {
+          this.root.visible = false;
+          return;
+        }
+
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+        const spawnCell = MazeGenerator.findOppositeCornerCell(this.store.grid, playerR, playerC);
+        const pos = MazeGenerator.gridToWorld(spawnCell.r, spawnCell.c, rows, cols);
+
+        this.root.position.set(pos.x, 0, pos.z);
+        this.root.rotation.y = Math.PI;
+        this.root.visible = true;
+      }
+
+      setActive(active, playerR = 1, playerC = 1) {
+        if (active) {
+          this.spawnForMaze(playerR, playerC);
+        } else {
+          this.root.visible = false;
+          this.patrolTarget = null;
+          this.prevCell = null;
+        }
+      }
+
+      #pickNextPatrolCell(currR, currC) {
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+        const dirs = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1]
+        ];
+
+        const openNeighbors = [];
+        for (const [dr, dc] of dirs) {
+          const nr = currR + dr;
+          const nc = currC + dc;
+          if (nr > 0 && nr < rows - 1 && nc > 0 && nc < cols - 1 && this.store.grid[nr][nc] === 0) {
+            openNeighbors.push({ r: nr, c: nc });
+          }
+        }
+
+        if (openNeighbors.length === 0) return { r: currR, c: currC };
+
+        const forwardChoices = this.prevCell
+          ? openNeighbors.filter((n) => !(n.r === this.prevCell.r && n.c === this.prevCell.c))
+          : openNeighbors;
+
+        const pool = forwardChoices.length > 0 ? forwardChoices : openNeighbors;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      getZoomAdjustedSpeed() {
+        const zoom = this.store.cameraZoom;
+        const raw = Config.SHARK.BASE_SPEED * (zoom * zoom);
+        return Math.max(Config.SHARK.MIN_SPEED, Math.min(Config.SHARK.MAX_SPEED, raw));
+      }
+
+      update(dt, elapsed, playerPos) {
+        if (!this.store.challengeMode || !this.root.visible || this.store.isRoundOver || this.store.isWelcomeOpen) {
+          return;
+        }
+
+        const speed = this.getZoomAdjustedSpeed();
+        const speedFactor = speed / Config.SHARK.BASE_SPEED;
+        this.tailGroup.rotation.y = Math.sin(elapsed * (6.5 + speedFactor * 3.5)) * 0.42;
+        this.bodyGroup.position.y = Math.sin(elapsed * 3.2) * 0.05;
+        const ringScale = 0.92 + Math.sin(elapsed * 4.5) * 0.1;
+        this.dangerRing.scale.set(ringScale, ringScale, 1);
+
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+        const sharkCell = MazeGenerator.worldToGrid(this.root.position.x, this.root.position.z, rows, cols);
+
+        if (!this.patrolTarget) {
+          this.patrolTarget = this.#pickNextPatrolCell(sharkCell.r, sharkCell.c);
+        }
+
+        const targetWorld = MazeGenerator.gridToWorld(
+          this.patrolTarget.r,
+          this.patrolTarget.c,
+          rows,
+          cols
+        );
+
+        const dx = targetWorld.x - this.root.position.x;
+        const dz = targetWorld.z - this.root.position.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 0.14) {
+          this.root.position.x = targetWorld.x;
+          this.root.position.z = targetWorld.z;
+          const nextCell = this.#pickNextPatrolCell(this.patrolTarget.r, this.patrolTarget.c);
+          this.prevCell = { r: this.patrolTarget.r, c: this.patrolTarget.c };
+          this.patrolTarget = nextCell;
+        } else {
+          const step = Math.min(dist, speed * dt);
+          this.root.position.x += (dx / dist) * step;
+          this.root.position.z += (dz / dist) * step;
+
+          const targetAngle = Math.atan2(dx, dz);
+          let angleDiff = targetAngle - this.root.rotation.y;
+          while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+          while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+          this.root.rotation.y += angleDiff * Math.min(1, dt * 8);
+        }
+
+        const catchDist = Config.SHARK.CATCH_RADIUS_RATIO * Config.TILE_SIZE;
+        const distToPlayer = Math.hypot(
+          playerPos.x - this.root.position.x,
+          playerPos.z - this.root.position.z
+        );
+        if (distToPlayer < catchDist) {
+          this.bus.emit('shark:caught');
+        }
+      }
+    }
+
+    // ============================================================================
+    // MODULE 10: MinimapHUD — 2D Top-Down Radar, Breadcrumbs & Shark Blip
+    // ============================================================================
+    class MinimapHUD {
+      constructor(canvasEl, store) {
+        this.canvas = canvasEl;
+        this.ctx = canvasEl.getContext('2d');
+        this.store = store;
+      }
+
+      render(playerPos, letterItems, sharkPos = null) {
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const rows = this.store.mazeRows;
+        const cols = this.store.mazeCols;
+
+        this.ctx.clearRect(0, 0, w, h);
+
+        const cellW = w / cols;
+        const cellH = h / rows;
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            this.ctx.fillStyle = this.store.grid[r][c] === 1 ? '#334155' : '#0f172a';
+            this.ctx.fillRect(c * cellW, r * cellH, cellW + 0.5, cellH + 0.5);
+          }
+        }
+
+        if (this.store.hintTimer > 0 && this.store.hintPath && this.store.hintPath.length > 1) {
+          this.ctx.save();
+          this.ctx.beginPath();
+          this.ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+          this.ctx.lineWidth = Math.max(2, cellW * 0.24);
+          this.ctx.lineCap = 'round';
+          this.ctx.lineJoin = 'round';
+          this.ctx.setLineDash([4, 3]);
+
+          this.store.hintPath.forEach((step, idx) => {
+            const sx = (step.c + 0.5) * cellW;
+            const sy = (step.r + 0.5) * cellH;
+            if (idx === 0) this.ctx.moveTo(sx, sy);
+            else this.ctx.lineTo(sx, sy);
+          });
+          this.ctx.stroke();
+          this.ctx.restore();
+        }
+
+        for (const item of letterItems) {
+          if (item.collected) continue;
+          const lx = (item.c + 0.5) * cellW;
+          const ly = (item.r + 0.5) * cellH;
+
+          this.ctx.beginPath();
+          if (this.store.hintTimer > 0 && this.store.hintedItem === item) {
+            this.ctx.fillStyle = '#34d399';
+            this.ctx.arc(lx, ly, Math.max(4.6, cellW * 0.45), 0, Math.PI * 2);
+          } else {
+            this.ctx.fillStyle = '#facc15';
+            this.ctx.arc(lx, ly, Math.max(2.6, cellW * 0.28), 0, Math.PI * 2);
+          }
+          this.ctx.fill();
+        }
+
+        const offsetX = ((cols - 1) * Config.TILE_SIZE) / 2;
+        const offsetZ = ((rows - 1) * Config.TILE_SIZE) / 2;
+
+        if (this.store.challengeMode && sharkPos) {
+          const sx = ((sharkPos.x + offsetX) / Config.TILE_SIZE + 0.5) * cellW;
+          const sy = ((sharkPos.z + offsetZ) / Config.TILE_SIZE + 0.5) * cellH;
+          this.ctx.beginPath();
+          this.ctx.fillStyle = '#f43f5e';
+          this.ctx.arc(sx, sy, Math.max(4.2, cellW * 0.38), 0, Math.PI * 2);
+          this.ctx.fill();
+          this.ctx.lineWidth = 1.5;
+          this.ctx.strokeStyle = '#fecdd3';
+          this.ctx.stroke();
+        }
+
+        const px = ((playerPos.x + offsetX) / Config.TILE_SIZE + 0.5) * cellW;
+        const py = ((playerPos.z + offsetZ) / Config.TILE_SIZE + 0.5) * cellH;
+
+        this.ctx.beginPath();
+        this.ctx.fillStyle = '#38bdf8';
+        this.ctx.arc(px, py, Math.max(3.8, cellW * 0.36), 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.lineWidth = 1.5;
+        this.ctx.strokeStyle = '#ffffff';
+        this.ctx.stroke();
+      }
+    }
+
+    // ============================================================================
+    // MODULE 11: UIController — DOM HUD, Timers, Pinch/Zoom, Welcome & Feedback
+    // ============================================================================
+    class UIController {
+      constructor(store, bus, canvasElement, camera, playerRoot) {
+        this.store = store;
+        this.bus = bus;
+        this.canvasElement = canvasElement;
+        this.camera = camera;
+        this.playerRoot = playerRoot;
+        this.raycaster = new THREE.Raycaster();
+        this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        this.ndcPointer = new THREE.Vector2();
+        this.groundHitPoint = new THREE.Vector3();
+        this.dragMovePointerId = null;
+        this.feedbackTimeout = null;
+        this.activePointers = new Map();
+        this.lastPinchDist = null;
+
+        this.els = {
+          level: document.getElementById('hud-level'),
+          words: document.getElementById('hud-words'),
+          score: document.getElementById('hud-score'),
+          levelTimerPill: document.getElementById('level-timer-pill'),
+          levelTimer: document.getElementById('hud-level-timer'),
+          bonusTimerPill: document.getElementById('bonus-timer-pill'),
+          bonusClock: document.getElementById('hud-bonus-clock'),
+          bonusValue: document.getElementById('hud-bonus'),
+          wordLength: document.getElementById('word-length-badge'),
+          category: document.getElementById('category-badge'),
+          clueText: document.getElementById('clue-text'),
+          clueCard: document.getElementById('clue-card'),
+          clueBody: document.getElementById('clue-body'),
+          clueToggleBtn: document.getElementById('btn-toggle-clue'),
+          clueToggleLabel: document.getElementById('clue-toggle-label'),
+          clueChevron: document.getElementById('clue-chevron'),
+          letterSlots: document.getElementById('letter-slots'),
+          feedbackBanner: document.getElementById('feedback-banner'),
+          feedbackText: document.getElementById('feedback-text'),
+          cameraLabel: document.getElementById('camera-label'),
+          zoomLabel: document.getElementById('zoom-label'),
+          hudDropdownWrapper: document.getElementById('hud-dropdown-wrapper'),
+          hudMenuBtn: document.getElementById('btn-hud-menu'),
+          hudMenuChevron: document.getElementById('hud-menu-chevron'),
+          hudDropdownPanel: document.getElementById('hud-dropdown-panel'),
+          challengeBtn: document.getElementById('btn-challenge'),
+          challengeLabel: document.getElementById('challenge-label'),
+          voiceIcon: document.getElementById('voice-icon'),
+          voiceLabel: document.getElementById('voice-label'),
+          soundIcon: document.getElementById('sound-icon'),
+          fullscreenIcon: document.getElementById('fullscreen-icon'),
+          minimapSharkLegend: document.getElementById('minimap-shark-legend'),
+          welcomeOverlay: document.getElementById('welcome-overlay'),
+          gameoverOverlay: document.getElementById('gameover-overlay'),
+          gameoverEmoji: document.getElementById('gameover-emoji'),
+          gameoverTitle: document.getElementById('gameover-title'),
+          gameoverSubtitle: document.getElementById('gameover-subtitle'),
+          gameoverWords: document.getElementById('gameover-words'),
+          gameoverScore: document.getElementById('gameover-score'),
+          feedbackModalOverlay: document.getElementById('feedback-modal-overlay'),
+          feedbackStarLabel: document.getElementById('feedback-star-label'),
+          feedbackComment: document.getElementById('feedback-comment'),
+          feedbackDontShow: document.getElementById('feedback-dont-show'),
+          feedbackSendStatus: document.getElementById('feedback-send-status'),
+          sendFeedbackBtn: document.getElementById('btn-send-feedback')
+        };
+
+        this.#initEmailJS();
+        this.#bindInputs();
+      }
+
+      #initEmailJS() {
+        try {
+          if (
+            typeof window !== 'undefined' &&
+            window.emailjs &&
+            Config.EMAILJS.PUBLIC_KEY &&
+            !Config.EMAILJS.PUBLIC_KEY.startsWith('YOUR_')
+          ) {
+            window.emailjs.init({ publicKey: Config.EMAILJS.PUBLIC_KEY });
+          }
+        } catch (_) {
+          // EmailJS initialization deferred or unavailable offline
+        }
+      }
+
+      formatSeconds(sec) {
+        const clamped = Math.max(0, Math.ceil(sec));
+        const m = Math.floor(clamped / 60);
+        const s = clamped % 60;
+        return `${m}:${s < 10 ? '0' : ''}${s}`;
+      }
+
+      isFeedbackModalOpen() {
+        return Boolean(
+          this.els.feedbackModalOverlay &&
+            !this.els.feedbackModalOverlay.classList.contains('hidden')
+        );
+      }
+
+      renderFeedbackStars(rating = this.store.feedbackRating) {
+        const clamped = Math.max(1, Math.min(5, Number(rating) || 5));
+        this.store.feedbackRating = clamped;
+        const descriptions = {
+          1: '1 / 5 Stars — Needs improvement',
+          2: '2 / 5 Stars — Fair',
+          3: '3 / 5 Stars — Good fun!',
+          4: '4 / 5 Stars — Really enjoying it!',
+          5: '5 / 5 Stars — Fantastic!'
+        };
+        document.querySelectorAll('.feedback-star').forEach((btn) => {
+          const val = Number(btn.dataset.star) || 0;
+          if (val <= clamped) {
+            btn.classList.remove('text-slate-500');
+            btn.classList.add('text-amber-400');
+          } else {
+            btn.classList.remove('text-amber-400');
+            btn.classList.add('text-slate-500');
+          }
+        });
+        if (this.els.feedbackStarLabel) {
+          this.els.feedbackStarLabel.textContent = descriptions[clamped] || descriptions[5];
+        }
+      }
+
+      showFeedbackModal({ fromEndOfLevel = false } = {}) {
+        if (fromEndOfLevel && this.store.suppressEndLevelFeedback) return;
+        this.store.resetKeys();
+        this.renderFeedbackStars(this.store.feedbackRating);
+        if (this.els.feedbackDontShow) {
+          this.els.feedbackDontShow.checked = this.store.suppressEndLevelFeedback;
+          this.els.feedbackDontShow.dataset.wasChecked = String(this.store.suppressEndLevelFeedback);
+        }
+        if (this.els.feedbackSendStatus) {
+          this.els.feedbackSendStatus.classList.add('hidden');
+          this.els.feedbackSendStatus.textContent = '';
+        }
+        if (this.els.sendFeedbackBtn) {
+          this.els.sendFeedbackBtn.disabled = false;
+          this.els.sendFeedbackBtn.textContent = '✉️ Send Feedback';
+        }
+        this.els.feedbackModalOverlay.classList.remove('hidden');
+        this.els.feedbackModalOverlay.classList.add('flex');
+      }
+
+      hideFeedbackModal() {
+        if (this.els.feedbackDontShow) {
+          this.store.setFeedbackSuppression(this.els.feedbackDontShow.checked);
+        }
+        this.els.feedbackModalOverlay.classList.add('hidden');
+        this.els.feedbackModalOverlay.classList.remove('flex');
+      }
+
+      #hasConfiguredEmailJS() {
+        const cfg = Config.EMAILJS;
+        return (
+          typeof window !== 'undefined' &&
+          Boolean(window.emailjs) &&
+          cfg.PUBLIC_KEY &&
+          !cfg.PUBLIC_KEY.startsWith('YOUR_') &&
+          cfg.SERVICE_ID &&
+          !cfg.SERVICE_ID.startsWith('YOUR_') &&
+          cfg.TEMPLATE_ID &&
+          !cfg.TEMPLATE_ID.startsWith('YOUR_')
+        );
+      }
+
+      #setFeedbackStatus(message, tone = 'info') {
+        if (!this.els.feedbackSendStatus) return;
+        const toneClass =
+          tone === 'success'
+            ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+            : tone === 'error'
+              ? 'border-rose-400/45 bg-rose-500/20 text-rose-200'
+              : 'border-sky-400/40 bg-sky-500/15 text-sky-200';
+        this.els.feedbackSendStatus.className = `mb-3 text-xs font-semibold px-3 py-2 rounded-xl border ${toneClass}`;
+        this.els.feedbackSendStatus.textContent = message;
+        this.els.feedbackSendStatus.classList.remove('hidden');
+      }
+
+      async submitFeedback() {
+        if (this.els.feedbackDontShow) {
+          this.store.setFeedbackSuppression(this.els.feedbackDontShow.checked);
+        }
+
+        const stars = this.store.feedbackRating || 5;
+        const starGlyphs = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+        const comment = (this.els.feedbackComment?.value || '').trim();
+        const levelLabel = this.store.level === 4 ? 'Expert Cryptic' : `Level ${this.store.level}`;
+        const recipient = Config.EMAILJS.RECIPIENT_EMAIL;
+
+        const templateParams = {
+          to_email: recipient,
+          reply_to: recipient,
+          game_name: 'Word Shark - 3D Spelling Maze',
+          rating_number: stars,
+          rating_stars: `${starGlyphs} (${stars}/5 Stars)`,
+          level: levelLabel,
+          words_solved: this.store.wordsSolvedInLevel,
+          score: this.store.score,
+          message: comment || '(No additional comment entered)'
+        };
+
+        if (this.#hasConfiguredEmailJS()) {
+          try {
+            if (this.els.sendFeedbackBtn) {
+              this.els.sendFeedbackBtn.disabled = true;
+              this.els.sendFeedbackBtn.textContent = '⏳ Sending...';
+            }
+            this.#setFeedbackStatus(`Sending your ${stars}-star feedback via EmailJS...`, 'info');
+
+            await window.emailjs.send(
+              Config.EMAILJS.SERVICE_ID,
+              Config.EMAILJS.TEMPLATE_ID,
+              templateParams,
+              { publicKey: Config.EMAILJS.PUBLIC_KEY }
+            );
+
+            this.#setFeedbackStatus(`✅ Thank you! Your ${stars}-star feedback was sent to ${recipient}.`, 'success');
+            if (this.els.feedbackComment) this.els.feedbackComment.value = '';
+            this.showToast(`⭐ Thank you! Feedback sent (${stars}/5 Stars)!`, 'success');
+            setTimeout(() => this.hideFeedbackModal(), 1100);
+            return;
+          } catch (err) {
+            if (this.els.sendFeedbackBtn) {
+              this.els.sendFeedbackBtn.disabled = false;
+              this.els.sendFeedbackBtn.textContent = '✉️ Send Feedback';
+            }
+            this.#setFeedbackStatus('EmailJS could not reach the server — opening your email app instead...', 'error');
+          }
+        }
+
+        // Graceful fallback if EmailJS keys are not yet configured or offline
+        const subject = encodeURIComponent(`Word Shark Feedback: ${stars}/5 Stars`);
+        const bodyLines = [
+          `Hi Dave,`,
+          ``,
+          `Are you enjoying this game? ${starGlyphs} (${stars}/5 Stars)`,
+          `Current Progress: ${levelLabel} | Words Solved: ${this.store.wordsSolvedInLevel} | Score: ${this.store.score}`,
+          ``,
+          `Comments:`,
+          comment || '(No additional comment entered)'
+        ];
+        const body = encodeURIComponent(bodyLines.join('\n'));
+        const mailtoUrl = `mailto:${recipient}?subject=${subject}&body=${body}`;
+
+        try {
+          const tempArea = document.createElement('textarea');
+          tempArea.value = `To: ${recipient}\nSubject: Word Shark Feedback: ${stars}/5 Stars\n\n${bodyLines.join('\n')}`;
+          document.body.appendChild(tempArea);
+          tempArea.select();
+          document.execCommand('copy');
+          document.body.removeChild(tempArea);
+        } catch (_) {
+          // Ignore clipboard fallback errors
+        }
+
+        window.location.href = mailtoUrl;
+        this.hideFeedbackModal();
+        this.showToast(`⭐ Opening email to ${recipient} (${stars}/5 Stars)!`, 'success');
+      }
+
+      #bindInputs() {
+        document.querySelectorAll('.level-card').forEach((card) => {
+          card.addEventListener('click', () => {
+            const lvl = Number(card.dataset.selectLevel) || 1;
+            this.selectWelcomeLevel(lvl);
+          });
+        });
+
+        document.querySelectorAll('.feedback-star').forEach((starBtn) => {
+          starBtn.addEventListener('click', () => {
+            const val = Number(starBtn.dataset.star) || 5;
+            this.renderFeedbackStars(val);
+          });
+        });
+
+        // Allow toggling the "Don't show again" radio button on/off cleanly
+        if (this.els.feedbackDontShow) {
+          this.els.feedbackDontShow.addEventListener('click', () => {
+            const wasChecked = this.els.feedbackDontShow.dataset.wasChecked === 'true';
+            this.els.feedbackDontShow.checked = !wasChecked;
+            this.els.feedbackDontShow.dataset.wasChecked = String(!wasChecked);
+            this.store.setFeedbackSuppression(!wasChecked);
+          });
+        }
+
+        window.addEventListener('keydown', (e) => {
+          this.bus.emit('audio:unlock');
+          const code = e.code;
+
+          // Ignore game hotkeys when typing inside the feedback comment box or when feedback modal is open
+          if (this.isFeedbackModalOpen()) {
+            if (code === 'Escape' && !e.repeat) {
+              e.preventDefault();
+              this.hideFeedbackModal();
+            }
+            return;
+          }
+
+          if (this.store.isWelcomeOpen) {
+            if ((code === 'Space' || code === 'Enter') && !e.repeat) {
+              e.preventDefault();
+              this.bus.emit('action:startGame', { challenge: false });
+            } else if (code === 'Digit1') {
+              this.selectWelcomeLevel(1);
+            } else if (code === 'Digit2') {
+              this.selectWelcomeLevel(2);
+            } else if (code === 'Digit3') {
+              this.selectWelcomeLevel(3);
+            } else if (code === 'Digit4') {
+              this.selectWelcomeLevel(4);
+            }
+            return;
+          }
+
+          if (this.store.isRoundOver && (code === 'Space' || code === 'Enter')) {
+            if (!e.repeat && performance.now() - this.store.modalOpenedAt >= Config.MODAL_GRACE_MS) {
+              e.preventDefault();
+              this.bus.emit('action:retryLevel');
+            }
+            return;
+          }
+
+          if (code === 'Escape' && !e.repeat) {
+            e.preventDefault();
+            this.closeHudDropdown();
+            this.showWelcomeModal();
+            return;
+          }
+
+          if (code === 'ArrowUp' || code === 'KeyW') this.store.keys.up = true;
+          if (code === 'ArrowDown' || code === 'KeyS') this.store.keys.down = true;
+          if (code === 'ArrowLeft' || code === 'KeyA') this.store.keys.left = true;
+          if (code === 'ArrowRight' || code === 'KeyD') this.store.keys.right = true;
+          if (code === 'KeyH' && !e.repeat) this.bus.emit('action:hint');
+          if (code === 'KeyV' && !e.repeat) this.bus.emit('action:toggleCamera');
+          if (code === 'KeyC' && !e.repeat) this.bus.emit('action:toggleClue');
+          if (code === 'KeyX' && !e.repeat) this.bus.emit('action:toggleChallenge');
+          if (code === 'KeyM' && !e.repeat) this.bus.emit('action:toggleVoice');
+          if (code === 'KeyF' && !e.repeat) this.bus.emit('action:toggleFullscreen');
+          if (code === 'Digit0' || code === 'Numpad0') this.bus.emit('action:zoomReset');
+          if (code === 'Equal' || code === 'NumpadAdd') this.bus.emit('action:zoomBy', -Config.ZOOM.STEP);
+          if (code === 'Minus' || code === 'NumpadSubtract') this.bus.emit('action:zoomBy', Config.ZOOM.STEP);
+        });
+
+        window.addEventListener('keyup', (e) => {
+          const code = e.code;
+          if (code === 'ArrowUp' || code === 'KeyW') this.store.keys.up = false;
+          if (code === 'ArrowDown' || code === 'KeyS') this.store.keys.down = false;
+          if (code === 'ArrowLeft' || code === 'KeyA') this.store.keys.left = false;
+          if (code === 'ArrowRight' || code === 'KeyD') this.store.keys.right = false;
+        });
+
+        window.addEventListener('blur', () => this.store.resetKeys());
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) this.store.resetKeys();
+        });
+
+        // Mobile Touch D-Pad
+        document.querySelectorAll('.dpad-btn').forEach((btn) => {
+          const dir = btn.dataset.dir;
+          btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            this.bus.emit('audio:unlock');
+            if (btn.setPointerCapture) {
+              try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+            }
+            this.store.keys[dir] = true;
+          });
+          const release = (e) => {
+            e.preventDefault();
+            this.store.keys[dir] = false;
+          };
+          btn.addEventListener('pointerup', release);
+          btn.addEventListener('pointerleave', release);
+          btn.addEventListener('pointercancel', release);
+        });
+
+        const clientToNdc = (clientX, clientY) => {
+          const rect = this.canvasElement.getBoundingClientRect();
+          this.ndcPointer.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+          this.ndcPointer.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        };
+
+        const raycastGround = (clientX, clientY) => {
+          clientToNdc(clientX, clientY);
+          this.raycaster.setFromCamera(this.ndcPointer, this.camera);
+          return this.raycaster.ray.intersectPlane(this.groundPlane, this.groundHitPoint);
+        };
+
+        const isPointerOnPlayerNode = (clientX, clientY) => {
+          if (!this.camera || !this.playerRoot) return false;
+          clientToNdc(clientX, clientY);
+          this.raycaster.setFromCamera(this.ndcPointer, this.camera);
+          const hits = this.raycaster.intersectObjects(this.playerRoot.children, true);
+          if (hits.length > 0) return true;
+
+          // Generous touch/click halo around the explorer avatar for easy grabbing
+          const groundHit = raycastGround(clientX, clientY);
+          if (groundHit) {
+            const distToPlayer = Math.hypot(
+              groundHit.x - this.playerRoot.position.x,
+              groundHit.z - this.playerRoot.position.z
+            );
+            return distToPlayer <= Config.TILE_SIZE * 0.58;
+          }
+          return false;
+        };
+
+        // Pointer Drag-Player-to-Move, Camera Drag Orbit & Two-Finger Pinch-to-Zoom
+        this.canvasElement.addEventListener('pointerdown', (e) => {
+          this.bus.emit('audio:unlock');
+          this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (this.activePointers.size === 1) {
+            if (
+              !this.store.isWelcomeOpen &&
+              !this.store.isRoundOver &&
+              !this.isFeedbackModalOpen() &&
+              isPointerOnPlayerNode(e.clientX, e.clientY)
+            ) {
+              this.dragMovePointerId = e.pointerId;
+              this.store.dragMoveActive = true;
+              this.store.isDragging = false;
+              const hit = raycastGround(e.clientX, e.clientY);
+              if (hit) {
+                this.store.dragTargetX = hit.x;
+                this.store.dragTargetZ = hit.z;
+              }
+            } else {
+              this.store.isDragging = true;
+              this.store.lastPointerX = e.clientX;
+              this.store.lastPointerY = e.clientY;
+            }
+            this.lastPinchDist = null;
+          } else if (this.activePointers.size === 2) {
+            this.store.isDragging = false;
+            this.dragMovePointerId = null;
+            this.store.dragMoveActive = false;
+            const pts = Array.from(this.activePointers.values());
+            this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (this.activePointers.has(e.pointerId)) {
+            this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          }
+
+          if (this.activePointers.size === 2) {
+            const pts = Array.from(this.activePointers.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            if (this.lastPinchDist && dist > 10) {
+              const scaleDelta = (this.lastPinchDist - dist) * 0.0045;
+              this.bus.emit('action:zoomBy', scaleDelta);
+            }
+            this.lastPinchDist = dist;
+            return;
+          }
+
+          if (this.store.dragMoveActive && e.pointerId === this.dragMovePointerId) {
+            const hit = raycastGround(e.clientX, e.clientY);
+            if (hit) {
+              this.store.dragTargetX = hit.x;
+              this.store.dragTargetZ = hit.z;
+            }
+            return;
+          }
+
+          if (!this.store.isDragging) return;
+          const dx = e.clientX - this.store.lastPointerX;
+          const dy = e.clientY - this.store.lastPointerY;
+          this.store.lastPointerX = e.clientX;
+          this.store.lastPointerY = e.clientY;
+
+          this.store.orbitYaw -= dx * 0.0065;
+          this.store.orbitPitch = Math.max(-0.45, Math.min(0.55, this.store.orbitPitch + dy * 0.005));
+        });
+
+        const clearPointer = (e) => {
+          this.activePointers.delete(e.pointerId);
+          if (e.pointerId === this.dragMovePointerId) {
+            this.dragMovePointerId = null;
+            this.store.dragMoveActive = false;
+            this.store.dragTargetX = null;
+            this.store.dragTargetZ = null;
+          }
+          if (this.activePointers.size < 2) {
+            this.lastPinchDist = null;
+          }
+          if (this.activePointers.size === 0) {
+            this.store.isDragging = false;
+          }
+        };
+        window.addEventListener('pointerup', clearPointer);
+        window.addEventListener('pointercancel', clearPointer);
+
+        this.canvasElement.addEventListener(
+          'wheel',
+          (e) => {
+            e.preventDefault();
+            this.bus.emit('audio:unlock');
+            const delta = e.deltaY > 0 ? Config.ZOOM.STEP * 0.75 : -Config.ZOOM.STEP * 0.75;
+            this.bus.emit('action:zoomBy', delta);
+          },
+          { passive: false }
+        );
+
+        const wireBtn = (id, handler) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener('click', (e) => {
+            el.blur();
+            this.store.resetKeys();
+            this.bus.emit('audio:unlock');
+            handler(e);
+          });
+        };
+
+        // Top HUD Controls Dropdown Toggle & Outside-Click Dismissal
+        wireBtn('btn-hud-menu', (e) => {
+          e.stopPropagation();
+          this.toggleHudDropdown();
+        });
+
+        window.addEventListener('pointerdown', (e) => {
+          if (
+            this.els.hudDropdownWrapper &&
+            !this.els.hudDropdownWrapper.contains(e.target) &&
+            !this.els.hudDropdownPanel.classList.contains('hidden')
+          ) {
+            this.closeHudDropdown();
+          }
+        });
+
+        wireBtn('btn-brand-welcome', () => {
+          this.closeHudDropdown();
+          this.showWelcomeModal();
+        });
+        wireBtn('btn-welcome-menu', () => {
+          this.closeHudDropdown();
+          this.showWelcomeModal();
+        });
+        wireBtn('btn-welcome-feedback', () => {
+          this.showFeedbackModal({ fromEndOfLevel: false });
+        });
+        wireBtn('btn-send-feedback', () => {
+          this.submitFeedback();
+        });
+        wireBtn('btn-close-feedback', () => {
+          this.hideFeedbackModal();
+        });
+        wireBtn('btn-challenge', () => this.bus.emit('action:toggleChallenge'));
+        wireBtn('btn-zoom-in', () => this.bus.emit('action:zoomBy', -Config.ZOOM.STEP));
+        wireBtn('btn-zoom-reset', () => this.bus.emit('action:zoomReset'));
+        wireBtn('btn-zoom-out', () => this.bus.emit('action:zoomBy', Config.ZOOM.STEP));
+        wireBtn('btn-camera', () => this.bus.emit('action:toggleCamera'));
+        wireBtn('btn-hint', () => {
+          this.closeHudDropdown();
+          this.bus.emit('action:hint');
+        });
+        wireBtn('btn-newword', () => {
+          this.closeHudDropdown();
+          this.bus.emit('action:newWord');
+        });
+        wireBtn('btn-voice', () => this.bus.emit('action:toggleVoice'));
+        wireBtn('btn-sound', () => this.bus.emit('action:toggleSfx'));
+        wireBtn('btn-fullscreen', () => this.bus.emit('action:toggleFullscreen'));
+        wireBtn('btn-download-game', () => {
+          this.closeHudDropdown();
+          this.bus.emit('action:downloadGame');
+        });
+        wireBtn('btn-toggle-clue', () => this.bus.emit('action:toggleClue'));
+        wireBtn('btn-start-normal', () => this.bus.emit('action:startGame', { challenge: false }));
+        wireBtn('btn-start-shark', () => this.bus.emit('action:startGame', { challenge: true }));
+        wireBtn('btn-retry-level', () => this.bus.emit('action:retryLevel'));
+        wireBtn('btn-next-or-menu', () => this.showWelcomeModal());
+      }
+
+      toggleHudDropdown() {
+        const isHidden = this.els.hudDropdownPanel.classList.contains('hidden');
+        if (isHidden) {
+          this.els.hudDropdownPanel.classList.remove('hidden');
+          this.els.hudDropdownPanel.classList.add('flex');
+          this.els.hudMenuBtn.setAttribute('aria-expanded', 'true');
+          this.els.hudMenuChevron.style.transform = 'rotate(180deg)';
+        } else {
+          this.closeHudDropdown();
+        }
+      }
+
+      closeHudDropdown() {
+        if (!this.els.hudDropdownPanel) return;
+        this.els.hudDropdownPanel.classList.add('hidden');
+        this.els.hudDropdownPanel.classList.remove('flex');
+        this.els.hudMenuBtn.setAttribute('aria-expanded', 'false');
+        this.els.hudMenuChevron.style.transform = 'rotate(0deg)';
+      }
+
+      selectWelcomeLevel(lvl) {
+        this.store.selectedWelcomeLevel = lvl;
+        document.querySelectorAll('.level-card').forEach((card) => {
+          const cardLvl = Number(card.dataset.selectLevel);
+          if (cardLvl === lvl) {
+            const activeAccent =
+              lvl === 4
+                ? 'bg-purple-500/25 border-purple-400 shadow-purple-500/15'
+                : 'bg-sky-500/20 border-sky-400 shadow-sky-500/10';
+            card.className = `level-card text-left p-3 rounded-2xl ${activeAccent} border-2 transition cursor-pointer shadow-lg`;
+          } else {
+            const idleBorder = cardLvl === 4 ? 'border-purple-400/35' : 'border-white/15';
+            card.className = `level-card text-left p-3 rounded-2xl bg-slate-900/80 border-2 ${idleBorder} hover:border-sky-400/50 transition cursor-pointer`;
+          }
+        });
+      }
+
+      showWelcomeModal() {
+        this.store.isWelcomeOpen = true;
+        this.store.resetKeys();
+        this.hideGameOverModal();
+        this.hideFeedbackModal();
+        this.selectWelcomeLevel(this.store.level);
+        this.els.welcomeOverlay.scrollTop = 0;
+        this.els.welcomeOverlay.classList.remove('hidden');
+        this.els.welcomeOverlay.classList.add('flex');
+      }
+
+      hideWelcomeModal() {
+        this.store.isWelcomeOpen = false;
+        this.els.welcomeOverlay.classList.add('hidden');
+        this.els.welcomeOverlay.classList.remove('flex');
+      }
+
+      setClueCollapsed(collapsed) {
+        this.store.isClueCollapsed = collapsed;
+        this.els.clueBody.classList.toggle('is-collapsed', collapsed);
+        this.els.clueChevron.classList.toggle('is-collapsed', collapsed);
+        this.els.clueToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        this.els.clueToggleLabel.textContent = collapsed ? 'Show Clue' : 'Hide Clue';
+      }
+
+      updateTimerPills() {
+        this.els.levelTimer.textContent = this.formatSeconds(this.store.levelTimeRemaining);
+        if (this.store.levelTimeRemaining <= 30) {
+          this.els.levelTimerPill.className =
+            'glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-rose-500/60 bg-rose-500/20 text-rose-200 animate-pulse';
+        } else if (this.store.levelTimeRemaining <= 90) {
+          this.els.levelTimerPill.className =
+            'glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-amber-400/50 text-amber-200';
+        } else {
+          this.els.levelTimerPill.className =
+            'glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-sky-400/30 text-sky-200';
+        }
+
+        const currentBonus = this.store.getCurrentWordBonus();
+        this.els.bonusClock.textContent = this.formatSeconds(this.store.wordBonusTimeRemaining);
+        this.els.bonusValue.textContent = `+${currentBonus}`;
+
+        const ratio =
+          this.store.wordBonusTimeMax > 0
+            ? this.store.wordBonusTimeRemaining / this.store.wordBonusTimeMax
+            : 0;
+
+        if (ratio > 0.5) {
+          this.els.bonusTimerPill.className =
+            'glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-emerald-400/40 text-emerald-300 transition-colors';
+        } else if (ratio > 0.2) {
+          this.els.bonusTimerPill.className =
+            'glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-amber-400/50 text-amber-300 transition-colors';
+        } else {
+          this.els.bonusTimerPill.className =
+            'glass-panel px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold shadow-md border border-rose-400/50 text-rose-300 transition-colors';
+        }
+      }
+
+      renderHUD() {
+        const entry = this.store.currentEntry;
+        if (!entry) return;
+
+        const lvlCfg = this.store.getLevelConfig();
+        this.els.level.textContent = lvlCfg.isExpert ? 'EXP' : this.store.level;
+        this.els.words.textContent = this.store.wordsSolvedInLevel;
+        this.els.score.textContent = this.store.score;
+        this.els.wordLength.textContent = `${entry.word.length}-Letter`;
+        this.els.category.textContent = entry.category;
+        this.els.clueText.textContent = `"${entry.clue}"`;
+
+        this.updateTimerPills();
+
+        this.els.letterSlots.innerHTML = '';
+        for (let i = 0; i < entry.word.length; i++) {
+          const slot = document.createElement('div');
+          const isFilled = this.store.collectedSlots[i];
+
+          slot.className =
+            'w-7 h-8 sm:w-9 sm:h-10 rounded-xl flex items-center justify-center font-display text-base sm:text-lg font-bold transition-all ';
+
+          if (isFilled) {
+            slot.className +=
+              'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow-md shadow-amber-500/30 border border-yellow-200 animate-pop';
+            slot.textContent = entry.word[i];
+          } else {
+            slot.className += 'bg-slate-800/85 text-sky-300/70 border border-white/20';
+            slot.textContent = '_';
+          }
+          this.els.letterSlots.appendChild(slot);
+        }
+      }
+
+      showToast(message, type = 'info') {
+        this.els.feedbackText.textContent = message;
+        this.els.feedbackText.className = 'px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-semibold ';
+
+        if (type === 'success') {
+          this.els.feedbackText.className += 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40';
+        } else if (type === 'error') {
+          this.els.feedbackText.className += 'bg-rose-500/25 text-rose-200 border border-rose-400/40';
+        } else {
+          this.els.feedbackText.className += 'bg-slate-800/90 text-amber-200 border border-white/10';
+        }
+
+        this.els.feedbackBanner.classList.remove('hidden', 'opacity-0');
+        this.els.feedbackBanner.classList.add('flex', 'opacity-100');
+
+        clearTimeout(this.feedbackTimeout);
+        this.feedbackTimeout = setTimeout(() => {
+          this.els.feedbackBanner.classList.remove('opacity-100');
+          this.els.feedbackBanner.classList.add('opacity-0');
+          setTimeout(() => {
+            if (this.els.feedbackBanner.classList.contains('opacity-0')) {
+              this.els.feedbackBanner.classList.add('hidden');
+              this.els.feedbackBanner.classList.remove('flex');
+            }
+          }, 220);
+        }, 2400);
+      }
+
+      shakeClueCard() {
+        this.els.clueCard.classList.remove('animate-shake');
+        void this.els.clueCard.offsetWidth;
+        this.els.clueCard.classList.add('animate-shake');
+      }
+
+      updateCameraLabel(mode) {
+        this.els.cameraLabel.textContent = mode === 'angled' ? 'Angled' : 'Chase';
+      }
+
+      updateZoomLabel(zoom) {
+        const pct = Math.round((1 / zoom) * 100);
+        this.els.zoomLabel.textContent = `${pct}%`;
+      }
+
+      updateChallengeUI(active) {
+        if (active) {
+          this.els.challengeLabel.textContent = 'Shark: ON';
+          this.els.challengeBtn.className =
+            'w-full glass-panel bg-rose-500/30 hover:bg-rose-500/40 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between shadow-md border border-rose-400 text-rose-100 cursor-pointer challenge-active';
+          this.els.minimapSharkLegend.classList.remove('hidden');
+          this.els.minimapSharkLegend.classList.add('flex');
+        } else {
+          this.els.challengeLabel.textContent = 'Shark: OFF';
+          this.els.challengeBtn.className =
+            'w-full glass-panel hover:bg-rose-500/20 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm border border-white/20 text-slate-200 cursor-pointer';
+          this.els.minimapSharkLegend.classList.add('hidden');
+          this.els.minimapSharkLegend.classList.remove('flex');
+        }
+      }
+
+      updateVoiceUI(isVoiceMuted) {
+        this.els.voiceIcon.textContent = isVoiceMuted ? '🤐' : '🗣️';
+        this.els.voiceLabel.textContent = isVoiceMuted ? 'Muted' : 'Voice';
+      }
+
+      updateSoundIcon(isSfxMuted) {
+        this.els.soundIcon.textContent = isSfxMuted ? '🔇' : '🔊';
+      }
+
+      updateFullscreenUI(isFull) {
+        this.els.fullscreenIcon.textContent = isFull ? '🗗' : '⛶';
+      }
+
+      hideGameOverModal() {
+        this.els.gameoverOverlay.classList.add('hidden');
+        this.els.gameoverOverlay.classList.remove('flex');
+      }
+
+      showGameOverModal({ reason, wordsSolved, score, level }) {
+        const levelLabel = level === 4 ? 'Expert Cryptic' : `Level ${level}`;
+        if (reason === 'shark') {
+          this.els.gameoverEmoji.textContent = '🦈';
+          this.els.gameoverTitle.textContent = 'Chomped by the Shark!';
+          this.els.gameoverTitle.className = 'font-display text-2xl sm:text-3xl font-bold text-rose-400';
+          this.els.gameoverSubtitle.textContent = `The patrolling shark caught you on ${levelLabel}!`;
+        } else {
+          this.els.gameoverEmoji.textContent = '⏳';
+          this.els.gameoverTitle.textContent = "Time's Up!";
+          this.els.gameoverTitle.className = 'font-display text-2xl sm:text-3xl font-bold text-amber-300';
+          this.els.gameoverSubtitle.textContent = `${levelLabel} time expired! Here is your final tally:`;
+        }
+
+        this.els.gameoverWords.textContent = wordsSolved;
+        this.els.gameoverScore.textContent = score;
+
+        setTimeout(() => {
+          this.store.modalOpenedAt = performance.now();
+          this.els.gameoverOverlay.classList.remove('hidden');
+          this.els.gameoverOverlay.classList.add('flex');
+
+          // Show the "Are you enjoying this game?" popup at the end of each level timer
+          if (reason === 'timeout' && !this.store.suppressEndLevelFeedback) {
+            this.showFeedbackModal({ fromEndOfLevel: true });
+          }
+        }, 450);
+      }
+    }
+
+    // ============================================================================
+    // MODULE 12: GameEngine — System Orchestrator & Main Render/Simulation Loop
+    // ============================================================================
+    class GameEngine {
+      constructor() {
+        this.bus = new EventBus();
+        this.store = new Store();
+        this.wordBank = new WordBank(this.store);
+        this.audio = new AudioEngine();
+        this.renderer3d = new Renderer3D(document.getElementById('canvas-container'), this.store);
+        this.player = new PlayerController(this.renderer3d.scene, this.store, this.bus);
+        this.shark = new SharkController(this.renderer3d.scene, this.store, this.bus);
+        this.minimap = new MinimapHUD(document.getElementById('minimap-canvas'), this.store);
+        this.ui = new UIController(
+          this.store,
+          this.bus,
+          this.renderer3d.renderer.domElement,
+          this.renderer3d.camera,
+          this.player.root
+        );
+
+        this.clock = new THREE.Clock();
+        this.autoFullscreenAttempted = false;
+        this.#wireEvents();
+      }
+
+      #getFullscreenElement() {
+        return (
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.msFullscreenElement ||
+          null
+        );
+      }
+
+      #requestFullScreen() {
+        const el = document.documentElement;
+        const req =
+          el.requestFullscreen ||
+          el.webkitRequestFullscreen ||
+          el.msRequestFullscreen;
+        if (!req) return Promise.reject(new Error('Fullscreen API unavailable'));
+        try {
+          const result = req.call(el);
+          return result && typeof result.then === 'function' ? result : Promise.resolve();
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      }
+
+      #exitFullScreen() {
+        const exit =
+          document.exitFullscreen ||
+          document.webkitExitFullscreen ||
+          document.msExitFullscreen;
+        if (!exit) return Promise.reject(new Error('Exit Fullscreen API unavailable'));
+        try {
+          const result = exit.call(document);
+          return result && typeof result.then === 'function' ? result : Promise.resolve();
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      }
+
+      #enterFullScreenIfNeeded() {
+        if (this.autoFullscreenAttempted) return;
+        this.autoFullscreenAttempted = true;
+        if (!this.#getFullscreenElement()) {
+          this.#requestFullScreen().catch(() => {});
+        }
+      }
+
+      #wireEvents() {
+        this.bus.on('audio:unlock', () => {
+          this.audio.unlock();
+          this.#enterFullScreenIfNeeded();
+        });
+
+        this.bus.on('action:startGame', ({ challenge }) => {
+          this.#enterFullScreenIfNeeded();
+          this.ui.hideWelcomeModal();
+          this.store.score = 0;
+          this.store.challengeMode = Boolean(challenge);
+          this.ui.updateChallengeUI(this.store.challengeMode);
+          this.startLevel(this.store.selectedWelcomeLevel);
+          const lvlCfg = this.store.getLevelConfig();
+          this.audio.speak(
+            `Welcome to Word Shark! ${lvlCfg.label}. Find as many words as you can!`,
+            true
+          );
+        });
+
+        this.bus.on('action:retryLevel', () => {
+          this.ui.hideGameOverModal();
+          this.startLevel(this.store.level);
+        });
+
+        this.bus.on('action:toggleVoice', () => {
+          const voiceMuted = this.audio.toggleVoiceMute();
+          this.ui.updateVoiceUI(voiceMuted);
+          this.ui.showToast(voiceMuted ? 'British Voice: OFF' : 'British Voice: ON', 'info');
+        });
+
+        this.bus.on('action:toggleSfx', () => {
+          const sfxMuted = this.audio.toggleSfxMute();
+          this.ui.updateSoundIcon(sfxMuted);
+          this.ui.showToast(sfxMuted ? 'Sound Effects: OFF' : 'Sound Effects: ON', 'info');
+        });
+
+        this.bus.on('action:toggleFullscreen', () => {
+          this.autoFullscreenAttempted = true;
+          if (!this.#getFullscreenElement()) {
+            this.#requestFullScreen()
+              .then(() => {
+                this.ui.updateFullscreenUI(true);
+                this.renderer3d.resize();
+              })
+              .catch(() => {
+                this.ui.showToast('Full screen blocked by browser or frame permissions', 'error');
+              });
+          } else {
+            this.#exitFullScreen()
+              .then(() => {
+                this.ui.updateFullscreenUI(false);
+                this.renderer3d.resize();
+              })
+              .catch(() => {});
+          }
+        });
+
+        this.bus.on('action:downloadGame', () => {
+          try {
+            const docClone = document.documentElement.cloneNode(true);
+            const canvasContainer = docClone.querySelector('#canvas-container');
+            if (canvasContainer) canvasContainer.innerHTML = '';
+
+            const htmlSource = '<!DOCTYPE html>\n' + docClone.outerHTML;
+            const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'Word-Shark-3D-Spelling-Maze.html';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+            this.ui.showToast('💾 Downloading Word-Shark-3D-Spelling-Maze.html!', 'success');
+          } catch (err) {
+            this.ui.showToast('Unable to download file in this browser context', 'error');
+          }
+        });
+
+        const onFullscreenChange = () => {
+          this.ui.updateFullscreenUI(Boolean(this.#getFullscreenElement()));
+          this.renderer3d.resize();
+        };
+        document.addEventListener('fullscreenchange', onFullscreenChange);
+        document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+        document.addEventListener('msfullscreenchange', onFullscreenChange);
+
+        this.bus.on('action:toggleChallenge', () => {
+          this.store.challengeMode = !this.store.challengeMode;
+          this.ui.updateChallengeUI(this.store.challengeMode);
+          const playerCell = MazeGenerator.worldToGrid(
+            this.player.root.position.x,
+            this.player.root.position.z,
+            this.store.mazeRows,
+            this.store.mazeCols
+          );
+          this.shark.setActive(this.store.challengeMode, playerCell.r, playerCell.c);
+
+          if (this.store.challengeMode) {
+            this.audio.playSharkAlert();
+            this.ui.showToast('🦈 Shark Mode ON! Zoom in to slow the shark; zoom out speeds it up!', 'error');
+          } else {
+            this.ui.showToast('Shark Mode OFF — safe exploration!', 'info');
+          }
+        });
+
+        this.bus.on('action:zoomBy', (delta) => {
+          const nextZoom = Math.max(
+            Config.ZOOM.MIN,
+            Math.min(Config.ZOOM.MAX, this.store.cameraZoom + delta)
+          );
+          this.store.cameraZoom = Number(nextZoom.toFixed(2));
+          this.ui.updateZoomLabel(this.store.cameraZoom);
+        });
+
+        this.bus.on('action:zoomReset', () => {
+          this.store.cameraZoom = Config.ZOOM.DEFAULT;
+          this.ui.updateZoomLabel(this.store.cameraZoom);
+          this.ui.showToast('Zoom reset to default 100%', 'info');
+        });
+
+        this.bus.on('action:toggleCamera', () => {
+          this.store.cameraMode = this.store.cameraMode === 'angled' ? 'chase' : 'angled';
+          this.store.orbitYaw = 0;
+          this.store.orbitPitch = 0;
+          this.ui.updateCameraLabel(this.store.cameraMode);
+          this.ui.showToast(
+            this.store.cameraMode === 'angled'
+              ? 'Camera: Angled Overview 3D'
+              : 'Camera: Over-the-Shoulder Chase 3D',
+            'info'
+          );
+        });
+
+        this.bus.on('action:toggleClue', () => {
+          this.ui.setClueCollapsed(!this.store.isClueCollapsed);
+        });
+
+        this.bus.on('action:hint', () => this.#activateHint());
+        this.bus.on('action:newWord', () => this.startRound({ rebuildMaze: false, keepPosition: true }));
+
+        this.bus.on('letter:collected', ({ item, slotIndex }) => {
+          this.renderer3d.collectLetterMesh(item);
+          this.store.collectedSlots[slotIndex] = true;
+
+          const collectedCount = this.store.getCollectedCount();
+          const remaining = this.store.getRemainingCount();
+          const isFinalLetter = remaining === 0;
+
+          this.audio.playCollect(collectedCount - 1, remaining);
+
+          this.renderer3d.spawnBurst(
+            item.baseX,
+            1.4,
+            item.baseZ,
+            Config.COLORS.BURST_LETTER,
+            22
+          );
+
+          this.store.score += Config.SCORE_PER_LETTER;
+          if (this.store.hintedItem === item) {
+            this.store.hintTimer = 0;
+            this.store.hintedItem = null;
+            this.store.hintPath = [];
+          }
+
+          this.ui.renderHUD();
+
+          if (isFinalLetter) {
+            this.#completeWord();
+          } else {
+            this.ui.showToast(
+              `Found "${item.char}"! ${remaining} letter${remaining === 1 ? '' : 's'} left.`,
+              'success'
+            );
+          }
+        });
+
+        this.bus.on('letter:rejected', ({ item }) => {
+          this.audio.playWrong();
+          this.renderer3d.triggerDecoyShake(item);
+          this.ui.shakeClueCard();
+
+          if (this.store.getLevelConfig().isExpert) {
+            this.store.levelTimeRemaining = Math.max(
+              0,
+              this.store.levelTimeRemaining - Config.EXPERT_WRONG_PENALTY_SEC
+            );
+            this.ui.updateTimerPills();
+
+            if (this.store.levelTimeRemaining <= 0) {
+              this.store.isRoundOver = true;
+              this.store.resetKeys();
+              this.audio.speak("Time's up! Well played!", true);
+              this.ui.showToast(`"${item.char}" is wrong — −5:00 penalty! Time's up!`, 'error');
+              this.ui.showGameOverModal({
+                reason: 'timeout',
+                wordsSolved: this.store.wordsSolvedInLevel,
+                score: this.store.score,
+                level: this.store.level
+              });
+              return;
+            }
+
+            this.ui.showToast(`"${item.char}" is wrong — −5:00 from Expert timer!`, 'error');
+          } else {
+            this.ui.showToast(`"${item.char}" is not needed — try another letter!`, 'error');
+          }
+        });
+
+        this.bus.on('shark:caught', () => {
+          if (this.store.isRoundOver) return;
+          this.store.isRoundOver = true;
+          this.store.resetKeys();
+          this.audio.playSharkBite();
+          this.renderer3d.spawnBurst(
+            this.player.root.position.x,
+            1.3,
+            this.player.root.position.z,
+            Config.COLORS.BURST_SHARK,
+            42
+          );
+          this.ui.showGameOverModal({
+            reason: 'shark',
+            wordsSolved: this.store.wordsSolvedInLevel,
+            score: this.store.score,
+            level: this.store.level
+          });
+        });
+
+        window.addEventListener('resize', () => this.renderer3d.resize());
+      }
+
+      startLevel(levelNum) {
+        this.store.startNewLevel(levelNum);
+        this.startRound({ rebuildMaze: true, keepPosition: false });
+      }
+
+      startRound({ rebuildMaze = false, keepPosition = true } = {}) {
+        this.store.resetKeys();
+        this.ui.hideGameOverModal();
+
+        const entry = this.wordBank.pickNext();
+        const mazeSize = this.store.getLevelConfig().mazeSize;
+        this.store.resetWordRound(entry);
+
+        if (rebuildMaze || this.store.grid.length === 0) {
+          this.store.grid = MazeGenerator.generate(mazeSize, mazeSize);
+          this.renderer3d.buildMazeGeometry(this.store.grid);
+        }
+
+        let avoidCell = { r: 1, c: 1 };
+        if (keepPosition) {
+          const currentCell = MazeGenerator.worldToGrid(
+            this.player.root.position.x,
+            this.player.root.position.z,
+            mazeSize,
+            mazeSize
+          );
+          if (
+            currentCell.r > 0 &&
+            currentCell.r < mazeSize - 1 &&
+            currentCell.c > 0 &&
+            currentCell.c < mazeSize - 1
+          ) {
+            avoidCell = currentCell;
+          }
+        } else {
+          const startPos = MazeGenerator.gridToWorld(1, 1, mazeSize, mazeSize);
+          this.player.spawnAt(startPos.x, startPos.z);
+        }
+
+        const targetChars = entry.word.split('');
+        const decoyChars = this.wordBank.generateDecoys(entry.word, this.store.level, 10);
+        this.renderer3d.populateLetters(this.store.grid, targetChars, decoyChars, avoidCell);
+
+        if (rebuildMaze) {
+          this.shark.spawnForMaze(avoidCell.r, avoidCell.c);
+        }
+
+        this.ui.setClueCollapsed(false);
+        this.ui.renderHUD();
+      }
+
+      #activateHint() {
+        if (this.store.isRoundOver || this.store.isWelcomeOpen) return;
+
+        if (this.store.hintedItem && !this.store.hintedItem.collected) {
+          this.renderer3d.setItemHintStyle(this.store.hintedItem, false);
+        }
+
+        const playerCell = MazeGenerator.worldToGrid(
+          this.player.root.position.x,
+          this.player.root.position.z,
+          this.store.mazeRows,
+          this.store.mazeCols
+        );
+
+        let nearest = null;
+        let bestPath = [];
+        let bestCost = Infinity;
+
+        for (const item of this.renderer3d.letterItems) {
+          if (item.collected || !this.store.isCharStillNeeded(item.char)) continue;
+          const path = MazeGenerator.findShortestPath(
+            this.store.grid,
+            playerCell.r,
+            playerCell.c,
+            item.r,
+            item.c
+          );
+          const cost =
+            path.length > 0
+              ? path.length
+              : Math.hypot(
+                  this.player.root.position.x - item.baseX,
+                  this.player.root.position.z - item.baseZ
+                );
+          if (cost < bestCost) {
+            bestCost = cost;
+            nearest = item;
+            bestPath = path;
+          }
+        }
+
+        if (!nearest) return;
+
+        this.audio.playHint();
+        this.store.hintTimer = Config.HINT_DURATION;
+        this.store.hintedItem = nearest;
+        this.store.hintPath = bestPath;
+        this.renderer3d.setItemHintStyle(nearest, true);
+
+        const { up, down, left, right } = this.store.keys;
+        if (!up && !down && !left && !right) {
+          if (bestPath.length > 1) {
+            const nextStepWorld = MazeGenerator.gridToWorld(
+              bestPath[1].r,
+              bestPath[1].c,
+              this.store.mazeRows,
+              this.store.mazeCols
+            );
+            this.player.faceToward(nextStepWorld.x, nextStepWorld.z);
+          } else {
+            this.player.faceToward(nearest.baseX, nearest.baseZ);
+          }
+        }
+
+        this.ui.showToast(`Hint: Nearest letter "${nearest.char}" is glowing green!`, 'success');
+      }
+
+      #completeWord() {
+        const solvedWord = this.store.currentEntry.word;
+        const earnedBonus = this.store.getCurrentWordBonus();
+
+        this.store.score += earnedBonus;
+        this.store.wordsSolvedInLevel += 1;
+
+        this.renderer3d.spawnBurst(
+          this.player.root.position.x,
+          1.8,
+          this.player.root.position.z,
+          Config.COLORS.BURST_VICTORY,
+          45
+        );
+
+        // Seamlessly continue from current player position with the next clue & word
+        this.startRound({ rebuildMaze: false, keepPosition: true });
+        this.ui.showToast(
+          `Solved "${solvedWord}" (+${earnedBonus} bonus)! Next clue ready!`,
+          'success'
+        );
+      }
+
+      #tick = () => {
+        requestAnimationFrame(this.#tick);
+
+        const dt = Math.min(this.clock.getDelta(), 0.05);
+        const elapsed = this.clock.elapsedTime;
+
+        if (!this.store.isWelcomeOpen && !this.store.isRoundOver) {
+          this.store.levelTimeRemaining = Math.max(0, this.store.levelTimeRemaining - dt);
+          this.store.wordBonusTimeRemaining = Math.max(0, this.store.wordBonusTimeRemaining - dt);
+          this.ui.updateTimerPills();
+
+          if (this.store.levelTimeRemaining <= 0) {
+            this.store.isRoundOver = true;
+            this.store.resetKeys();
+            this.audio.speak("Time's up! Well played!", true);
+            this.ui.showGameOverModal({
+              reason: 'timeout',
+              wordsSolved: this.store.wordsSolvedInLevel,
+              score: this.store.score,
+              level: this.store.level
+            });
+          }
+        }
+
+        if (this.store.hintTimer > 0) {
+          this.store.hintTimer -= dt;
+          if (this.store.hintTimer <= 0) {
+            if (this.store.hintedItem && !this.store.hintedItem.collected) {
+              this.renderer3d.setItemHintStyle(this.store.hintedItem, false);
+            }
+            this.store.hintedItem = null;
+            this.store.hintPath = [];
+          } else if (this.store.hintedItem && !this.store.hintedItem.collected) {
+            const playerCell = MazeGenerator.worldToGrid(
+              this.player.root.position.x,
+              this.player.root.position.z,
+              this.store.mazeRows,
+              this.store.mazeCols
+            );
+            this.store.hintPath = MazeGenerator.findShortestPath(
+              this.store.grid,
+              playerCell.r,
+              playerCell.c,
+              this.store.hintedItem.r,
+              this.store.hintedItem.c
+            );
+          }
+        }
+
+        this.player.update(dt, elapsed, this.renderer3d.camera, this.renderer3d.letterItems);
+        this.shark.update(dt, elapsed, this.player.root.position);
+        this.renderer3d.updateEffects(dt, elapsed);
+        this.renderer3d.updateCamera(dt, this.player.root.position, this.player.root.rotation.y);
+
+        this.minimap.render(
+          this.player.root.position,
+          this.renderer3d.letterItems,
+          this.store.challengeMode ? this.shark.root.position : null
+        );
+        this.renderer3d.render();
+      };
+
+      boot() {
+        this.renderer3d.resize();
+        this.ui.updateZoomLabel(this.store.cameraZoom);
+        this.startLevel(1);
+        this.ui.showWelcomeModal();
+        this.#tick();
+      }
+    }
+
+    window.onload = function () {
+      const game = new GameEngine();
+      game.boot();
+    };
+  </script>
+</body>
+</html>
